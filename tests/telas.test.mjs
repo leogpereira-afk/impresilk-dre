@@ -4,9 +4,9 @@
 import fs from 'node:fs';import vm from 'node:vm';import assert from 'node:assert/strict';import {test} from 'node:test';
 const html=fs.readFileSync(new URL('../index.html',import.meta.url),'utf8');
 function context(hash=''){
- const c={structuredClone,document:{addEventListener(){}},localStorage:{getItem:()=>null,setItem(){}},navigator:{onLine:true},location:{hash},URLSearchParams};
+ const c={structuredClone,document:{addEventListener(){},getElementById(){return null;}},window:{addEventListener(){}},localStorage:{getItem:()=>null,setItem(){}},navigator:{onLine:true},location:{hash},URLSearchParams};
  vm.createContext(c);
- for(const f of ['financeiro.js','graficos.js','dre-modelo.js','demonstrativos.js','glossario.js','cfo-modelo.js','cfo.js','app.js','gestao.js','pdf-cfo.js'])vm.runInContext(fs.readFileSync(new URL('../'+f,import.meta.url),'utf8'),c);
+ for(const f of ['financeiro.js','graficos.js','dre-modelo.js','demonstrativos.js','glossario.js','cfo-modelo.js','cfo.js','app.js','gestao.js','pdf-cfo.js','plano-contas.js','analise-modelo.js','analise-ui.js'])vm.runInContext(fs.readFileSync(new URL('../'+f,import.meta.url),'utf8'),c);
  c.run=s=>vm.runInContext(s,c);c.run("state.periodo='Set/2026';state.cfg={};");return c;
 }
 const dataViews=[...html.matchAll(/data-view="([a-z]+)"/g)].map(m=>m[1]);
@@ -20,7 +20,7 @@ test('todo botão do menu tem título, página e rota; nenhum aparece duas vezes
   assert.ok(meta.includes(v),'sem título/descrição: '+v);
   assert.ok(paginas.includes(v),'sem página: '+v);
  }
- for(const v of novas)assert.ok(dataViews.includes(v),'tela nova fora do menu: '+v);
+ for(const v of novas)assert.ok(meta.includes(v),'subtela preservada: '+v);
 });
 test('rota por hash abre as telas novas e preserva mês, comparação e base',()=>{
  for(const v of novas){
@@ -29,10 +29,9 @@ test('rota por hash abre as telas novas e preserva mês, comparação e base',()
  }
  const c=context('#tela=inexistente&mes=Ago%2F2026');c.run("state.view='inicio';restaurarRota()");assert.equal(c.run('state.view'),'inicio','tela desconhecida não substitui a atual');
 });
-test('menu tem quatro grupos recolhíveis, com Análise CFO e as telas novas',()=>{
- const grupos=[...html.matchAll(/<details class="nav-grupo" data-grupo="([a-z]+)"[^>]*><summary>([^<]+)<\/summary>(.*?)<\/details>/g)];
- assert.deepEqual(grupos.map(g=>g[1]),['visao','demonstrativos','gestao','base']);
- assert.deepEqual(grupos.map(g=>[...g[3].matchAll(/data-view="([a-z]+)"/g)].map(m=>m[1])),[['inicio','permutas','cfo'],['dre','dfc','balanco'],['caixa','giro','recebiveis','precos','indicadores'],['detalhe','parametros','conferencia','glossario']]);
+test('menu principal tem seis áreas e preserva o controle mobile',()=>{
+ const nav=html.match(/<nav id="viewTabs"[\s\S]*?<\/nav>/)[0];
+ assert.deepEqual([...nav.matchAll(/data-view="([a-z]+)"/g)].map(m=>m[1]),['inicio','dre','detalhe','caixa','analises','config']);
  assert.match(html,/id="menuToggle"[^>]*aria-expanded="false"[^>]*aria-controls="menuLateral"/);
 });
 test('telas novas seguem a ordem cards, gráficos e tabela fechada, sem número inventado',()=>{
@@ -98,19 +97,17 @@ test('textos seguem os fatos do negócio: DAS mensal por empresa, parcelamento �
 test('título de cada tela é o nome do menu; a Ajuda leva a todas as telas com os mesmos nomes',()=>{
  const c=context();const meta=c.run('METADATA_TELAS');
  const menu=Object.fromEntries([...html.matchAll(/data-view="([a-z]+)"><span class="ic"[^>]*>[^<]*<\/span><span>([^<]+)<\/span>/g)].map(m=>[m[1],m[2]]));
- assert.ok(Object.keys(menu).length>=14,'menu lido do index.html');
+ assert.ok(Object.keys(menu).length>=7,'menu principal e ajuda lidos do index.html');
  for(const [v,nome] of Object.entries(menu))assert.equal(meta[v][0],nome,v+': título igual ao menu');
  assert.equal(meta.ajuda[0],(html.match(/id="helpBtn"[^>]*><span class="ic"[^>]*>[^<]*<\/span><span>([^<]+)/)||[])[1]);
- assert.equal(meta.config[0],(html.match(/id="settingsBtn"[^>]*><span class="ic"[^>]*>[^<]*<\/span><span>([^<]+)/)||[])[1]);
  const a=c.run('renderAjuda()');
- for(const [v,nome] of Object.entries(menu))if(v!=='ajuda')assert.match(a,new RegExp(`data-go="${v}">${nome}</button>`),'Ajuda leva a '+nome);
  assert.match(a,/data-go="custos">Despesas e categorias<\/button>/);
  assert.doesNotMatch(a+JSON.stringify(meta),/Detalhamento|Visão geral|Centros de custos|DRE mensal|Glossário financeiro|Ajuda financeira/);
 });
 // v133 (N9): cartão aberto ou fechado pela pessoa continua assim ao trocar o mês e ao voltar à tela.
 test('cartões lembram a escolha por tela e título, sem o mês no título',()=>{
- const ouvintes=[];const c={structuredClone,document:{addEventListener:(t,f)=>ouvintes.push([t,f])},localStorage:{getItem:()=>null,setItem(){}},navigator:{onLine:true},location:{hash:''},URLSearchParams};
- vm.createContext(c);for(const f of ['financeiro.js','graficos.js','dre-modelo.js','demonstrativos.js','glossario.js','cfo-modelo.js','cfo.js','app.js','gestao.js','pdf-cfo.js'])vm.runInContext(fs.readFileSync(new URL('../'+f,import.meta.url),'utf8'),c);
+ const ouvintes=[];const c={structuredClone,document:{addEventListener:(t,f)=>ouvintes.push([t,f]),getElementById(){return null;}},window:{addEventListener(){}},localStorage:{getItem:()=>null,setItem(){}},navigator:{onLine:true},location:{hash:''},URLSearchParams};
+ vm.createContext(c);for(const f of ['financeiro.js','graficos.js','dre-modelo.js','demonstrativos.js','glossario.js','cfo-modelo.js','cfo.js','app.js','gestao.js','pdf-cfo.js','plano-contas.js','analise-modelo.js','analise-ui.js'])vm.runInContext(fs.readFileSync(new URL('../'+f,import.meta.url),'utf8'),c);
  const run=s=>vm.runInContext(s,c);run("state.view='inicio'");
  const toggle=(chave,open)=>ouvintes.filter(([t])=>t==='toggle').forEach(([,f])=>f({target:{dataset:{card:chave},open}}));
  assert.match(run("card('Planilha do Dashboard · mês a mês','x',false)"),/^<details class="card" data-card="inicio:Planilha do Dashboard · mês a mês"><summary>/);

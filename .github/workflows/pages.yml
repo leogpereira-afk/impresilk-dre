@@ -52,17 +52,15 @@ jobs:
         run: |
           npm i --no-save --no-package-lock playwright@1.62.1
           npx playwright install --with-deps chromium
-      - name: Servidor estático do repositório
-        run: python3 -m http.server 8793 --bind 127.0.0.1 > /tmp/servidor.log 2>&1 &
-      - name: Portão de cor e largura
+      - name: Aceite desktop e mobile com dados fictícios
         env:
-          DRE_URL: http://127.0.0.1:8793/
-        run: node tests/visual/regra-cores.mjs --json portao.json
+          DRE_EVIDENCIAS: .test-output/analise
+        run: node tests/analise-browser.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: portao-visual
-          path: portao.json
+          path: .test-output/analise
 
   deploy:
     needs: build

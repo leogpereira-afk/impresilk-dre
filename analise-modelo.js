@@ -1,0 +1,116 @@
+/* Leitura gerencial compartilhada. Sem rede, gravações ou novas regras contábeis. */
+var DREAnalise = (() => {
+  const MESES = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+  const numero = v => v !== null && v !== '' && typeof v === 'number' && Number.isFinite(v) ? v : null;
+  const soma = a => a.length && a.every(v => numero(v) !== null) ? a.reduce((t,v) => t + Math.round(v*100),0)/100 : null;
+  const normal = v => String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+  const deslocar = (label,n) => { const [m,a]=String(label).split('/'),i=MESES.indexOf(m); if(i<0||!/^\d{4}$/.test(a))return ''; const d=new Date(Date.UTC(+a,i+n,1));return MESES[d.getUTCMonth()]+'/'+d.getUTCFullYear(); };
+  const escopo = r => JSON.stringify([normal(r?.company).trim(),normal(r?.basis).trim(),r?.qualidade?.escopo||'',r?.qualidade?.regra||'']);
+  const FIXAS = ['pessoal','ocupacao','administrativas','veiculos','marketing','taxas','fixasOutras'];
+  const REGRAS = {
+    deducoes:[['das',1],['impostosVendas',1],['devolucoes',1]],
+    receitaLiquida:[['vendas',1],['das',-1],['impostosVendas',-1],['devolucoes',-1]],
+    margemContribuicao:[['vendas',1],['das',-1],['impostosVendas',-1],['devolucoes',-1],['variaveis',-1]],
+    fixas:FIXAS.map(k=>[k,1]),
+    ebitda:[['margemContribuicao',1],['fixas',-1]],
+    resultado:[['ebitda',1],['receitasFinanceiras',1],['despesasFinanceiras',-1]],
+    variacao:[['resultado',1],['socios',-1],['investimentos',-1],['dividas',-1],['transferencias',-1],['semDetalhamento',-1],['emprestimos',1],['aIdentificar',1],['foraOutras',1]]
+  };
+  function partes(key,sign=1){return REGRAS[key]?REGRAS[key].flatMap(([k,s])=>partes(k,sign*s)):[[key,sign]];}
+  function fotografia(records,cfg,label,base='caixa',labels=[label]) {
+    const itens=labels.map(l=>{
+      const reg=records.find(r=>r.label===l)||null,comp=cfg?.demonstrativosCompetencia?.meses?.[l.replace('/','_')]||null;
+      const valido=!!reg && ['1','2'].every(code=>numero(reg.cells?.find(c=>c.code===code)?.value)!==null);
+      const a=valido?DRESimples.apurar(reg):null;
+      if(base==='competencia'){
+        const c=comp?DREModelo.calcular(comp.valores||{}):{};
+        return {label:l,reg,comp,apuracao:null,valores:{vendas:c.bruta??null,deducoes:c.deducoes??null,receitaLiquida:c.liquida??null,variaveis:null,margemContribuicao:null,fixas:null,ebitda:c.ebitda??null,resultado:c.liquido??null,variacao:null,custos:c.custos??null,bruto:c.bruto??null,administrativas:c.administrativas??null,despesasVendas:c.despesasVendas??null,outrasDespesas:c.outrasDespesas??null},fonte:comp};
+      }
+      return {label:l,reg,comp,apuracao:a,valores:{...a?.linhas,deducoes:a?soma([a.linhas.das,a.linhas.impostosVendas,a.linhas.devolucoes]):null},fonte:reg};
+    });
+    const presentes=itens.filter(i=>i.fonte),escopos=new Set(presentes.map(i=>base==='caixa'?escopo(i.reg):normal(i.comp.company).trim()));
+    const mesmoEscopo=escopos.size<=1,keys=new Set(itens.flatMap(i=>Object.keys(i.valores)));
+    // Ausência de mês/rubrica não é zero. No mês parcial os valores existentes permanecem visíveis.
+    const valores=Object.fromEntries([...keys].map(k=>[k,mesmoEscopo?soma(itens.map(i=>i.valores[k]??null)):null]));
+    const registros=itens.map(i=>i.reg).filter(Boolean),ultimo=itens.at(-1),qualidade=ultimo?.reg?DREFinancas.qualidade(ultimo.reg):null;
+    const cortes=registros.map(r=>r.qualidade?.ate||r.previaERP?.periodo?.ate).filter(Boolean).sort();
+    const datas=presentes.map(i=>base==='caixa'?(i.reg.qualidade?.coletadoEm||i.reg.previaERP?.geradoEm||i.reg.atualizadoEm):i.comp.revisadoEm).filter(Boolean).sort();
+    const cells=base==='caixa'&&mesmoEscopo?[...new Set(registros.flatMap(r=>(r.cells||[]).map(c=>c.code)))].map(code=>{
+      const rows=itens.map(i=>i.reg?.cells?.find(c=>c.code===code));
+      const last=rows.filter(Boolean).at(-1);
+      return {...last,code,value:soma(rows.map(c=>numero(c?.value))),parent:code.includes('.')?code.slice(0,code.lastIndexOf('.')):null};
+    }):[];
+    const parcial=base==='caixa'?registros.some(r=>DREFinancas.qualidade(r).parcial):presentes.some(i=>i.comp.estado!=='preenchido');
+    const fechado=presentes.length===labels.length&&presentes.length>0&&presentes.every(i=>base==='caixa'?i.reg.qualidade?.estado==='fechado':i.comp.estado==='fechado');
+    const coberturaValidada=presentes.length===labels.length&&presentes.length>0&&base==='caixa'&&presentes.every(i=>DREFinancas.qualidade(i.reg).comparavel);
+    return {label,labels,base,itens,reg:ultimo?.reg||null,comp:ultimo?.comp||null,valores,cells,mesmoEscopo,parcial,fechado,coberturaValidada,qualidade,corte:cortes.at(-1)||null,atualizadoEm:datas.at(-1)||null,cobertura:presentes.length,esperados:labels.length};
+  }
+  function composicao(foto,key){
+    if(foto.base!=='caixa'||!foto.mesmoEscopo)return [];
+    const rows=new Map();
+    for(const item of foto.itens)for(const [k,s] of partes(key))for(const c of item.apuracao?.composicao[k]||[]){
+      const id=c.code+'|'+c.name,prev=rows.get(id)||{code:c.code,name:c.name,valor:0,residuo:!!c.residuo};
+      prev.valor+=Math.round(c.valor*100)*s;rows.set(id,prev);
+    }
+    return [...rows.values()].map(r=>({...r,valor:r.valor/100})).sort((a,b)=>Math.abs(b.valor)-Math.abs(a.valor));
+  }
+  function comparar(atual,anterior,key){
+    const a=atual?.valores[key],b=anterior?.valores[key],s1=atual?.itens.map(i=>i.fonte).filter(Boolean),s2=anterior?.itens.map(i=>i.fonte).filter(Boolean);
+    const scope=x=>atual.base==='caixa'?escopo(x):normal(x?.company).trim();
+    const valido=numero(a)!==null&&numero(b)!==null&&atual.base===anterior.base&&atual.mesmoEscopo&&anterior.mesmoEscopo&&s1?.length&&s2?.length&&normal(s1[0]?.company).trim()&&normal(s2[0]?.company).trim()&&scope(s1[0])===scope(s2[0]);
+    return {disponivel:!!valido,delta:valido?soma([a,-b]):null,pct:valido&&b!==0?(a-b)/Math.abs(b)*100:null,parcial:!!(atual?.parcial||anterior?.parcial),baseZero:valido&&b===0};
+  }
+  function historico(records,code,label,quantidade=12){
+    return Array.from({length:quantidade},(_,i)=>{const l=deslocar(label,i-quantidade+1),reg=records.find(r=>r.label===l);return {label:l,valor:numero(reg?.cells?.find(c=>c.code===code)?.value),parcial:reg?DREFinancas.qualidade(reg).parcial:false,nome:reg?.cells?.find(c=>c.code===code)?.name||null};});
+  }
+  function compararConta(atual,anterior,code){
+    const valor=numero(atual.cells.find(c=>c.code===code)?.value),previo=numero(anterior.cells.find(c=>c.code===code)?.value);
+    return {...comparar({...atual,valores:{conta:valor}},{...anterior,valores:{conta:previo}},'conta'),valor,anterior:previo};
+  }
+  function movimentos(foto,code){
+    if(foto.base!=='caixa')return [];
+    return foto.itens.flatMap(i=>(i.reg?.eventos||[]).filter(e=>e.contaGerencial===code||String(e.contaGerencial||'').startsWith(code+'.')).map(e=>({...e,periodo:i.label})));
+  }
+  function categoria(code,reg){
+    const r=DRESimples.classificar(code,c=>reg?.cells?.find(x=>x.code===c)?.name);
+    if(['1','2'].includes(code))return 'Outros movimentos';
+    return r.linha==='vendas'?'Receita':r.linha==='variaveis'?'Custo variável':FIXAS.includes(r.linha)?'Despesa fixa':['das','impostosVendas','devolucoes'].includes(r.linha)?'Dedução':['receitasFinanceiras','despesasFinanceiras'].includes(r.linha)?'Financeiro':'Outros movimentos';
+  }
+  function retrabalhos(records,labels){
+    const regs=records.filter(r=>labels.includes(r.label)),rows=new Map(),avisos=[];
+    const coberta=regs.length===labels.length&&regs.length>0&&regs.every(r=>r.retrabalhoCobertura?.completa===true);
+    for(const reg of regs){
+      const list=Array.isArray(reg.retrabalhos)?reg.retrabalhos:Array.isArray(reg.previaERP?.retrabalhos)?reg.previaERP.retrabalhos:[];
+      const marcadosMap=new Map();
+      for(const e of reg.eventos||[]){
+        if(e.retrabalho!==true||!e.retrabalhoId||e.natureza!=='saida'||list.some(x=>String(x.id)===String(e.retrabalhoId)&&(x.empresa||reg.company)===(e.empresa||reg.company)))continue;
+        const chave=(e.empresa||reg.company)+'|'+e.retrabalhoId,old=marcadosMap.get(chave);
+        if(old&&e.pagamentoId!=null&&old.movimentosIds.includes(String(e.pagamentoId)))continue;
+        const valor=numero(e.valor),r=old||{id:e.retrabalhoId,empresa:e.empresa,osNumero:e.ordensServico?.[0],data:e.data,custoRegistrado:0,contas:[],movimentosIds:[],incluidoDRE:true};
+        r.custoRegistrado=valor===null||r.custoRegistrado===null?null:soma([r.custoRegistrado,valor]);
+        if(e.contaGerencial)r.contas=[...new Set([...r.contas,e.contaGerencial])];else r.incluidoDRE=false;
+        if(e.pagamentoId!=null)r.movimentosIds.push(String(e.pagamentoId));
+        marcadosMap.set(chave,r);
+      }
+      const marcados=[...marcadosMap.values()];
+      for(const [index,r] of [...list,...marcados].entries()){
+        const data=String(r.data||'').slice(0,10),d=/^\d{4}-\d{2}-\d{2}$/.test(data)?new Date(data+'T12:00:00Z'):null;
+        if(!d||!Number.isFinite(+d)||d.toISOString().slice(0,10)!==data){avisos.push('Há retrabalho sem data válida; não foi atribuído ao período.');continue;}
+        if(!labels.includes(MESES[d.getUTCMonth()]+'/'+d.getUTCFullYear()))continue;
+        const id=r.id!=null&&String(r.id).trim()?String(r.id):null,key=(r.empresa||reg.company||'')+'|'+(id||reg.label+'|sem-id-'+index);
+        const contas=Array.isArray(r.contas)?[...new Set(r.contas.map(String))]:[];
+        const custo=numero(r.custoRegistrado),estimado=numero(r.custoEstimado);
+        const clean={id:id||'Sem identificador',key,empresa:r.empresa||reg.company,osNumero:String(r.osNumero??r.osId??'Não informada'),osId:r.osId??null,osOrigemId:r.osOrigemId??null,cliente:String(r.cliente||'Não informado'),servico:String(r.servico||'Não informado'),motivo:String(r.motivo||'Não informado'),data,status:String(r.status||'Não informado'),custoRegistrado:custo!==null&&custo>=0?custo:null,custoEstimado:estimado!==null&&estimado>=0?estimado:null,contas,movimentosIds:Array.isArray(r.movimentosIds)?r.movimentosIds.map(String):[],incluidoDRE:r.incluidoDRE===true,periodo:reg.label};
+        if(!id)avisos.push('Há registros sem identificador estável; a deduplicação não pode ser garantida.');
+        if(rows.has(key)&&JSON.stringify(rows.get(key))!==JSON.stringify(clean))avisos.push('Há versões divergentes do mesmo retrabalho; confira a origem.');
+        rows.set(key,clean);
+      }
+    }
+    const itens=[...rows.values()].sort((a,b)=>b.data.localeCompare(a.data)),conhecidos=itens.filter(r=>r.custoRegistrado!==null),estimados=itens.filter(r=>r.custoRegistrado===null&&r.custoEstimado!==null);
+    const subtotal=a=>a.reduce((s,r)=>s+Math.round(r.custoRegistrado*100),0)/100;
+    return {itens,completa:coberta&&avisos.length===0,avisos:[...new Set(avisos)],registrado:conhecidos.length?subtotal(conhecidos):coberta&&!avisos.length&&!itens.length?0:null,estimado:estimados.length?estimados.reduce((s,r)=>s+Math.round(r.custoEstimado*100),0)/100:null,semCusto:itens.filter(r=>r.custoRegistrado===null&&r.custoEstimado===null).length,incluido:subtotal(conhecidos.filter(r=>r.incluidoDRE)),semVinculo:itens.filter(r=>!r.contas.length).length};
+  }
+  const csvCell=v=>{if(typeof v==='number')return Number.isFinite(v)?'"'+v.toFixed(2).replace('.',',')+'"':'""';let s=String(v??'');if(/^[\s]*[=+@-]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
+  const csv=rows=>'\ufeff'+rows.map(r=>r.map(csvCell).join(';')).join('\r\n');
+  return {MESES,numero,soma,normal,deslocar,fotografia,composicao,comparar,compararConta,historico,movimentos,categoria,retrabalhos,csv};
+})();

@@ -86,7 +86,7 @@ test('index.html: pular para o conteúdo, topo e menu, logo leva ao Dashboard e 
  const h=ler('index.html');
  assert.match(h,/<div id="appShell" hidden><button type="button" id="pularConteudo" class="pular-conteudo">Pular para o conteúdo<\/button><aside/);
  assert.match(h,/<footer id="footMeta"><\/footer><button type="button" id="voltarMenu" class="voltar-menu">↑ Topo e menu<\/button>/);
- assert.match(h,/<a href="#tela=inicio" class="brand" aria-label="Impresilk Financeiro: ir ao Dashboard"><img src="logo\.webp" alt="Impresilk">/);
+ assert.match(h,/<a href="#tela=inicio" class="brand" aria-label="Impresilk Financeiro: ir à Visão Geral"><img src="logo\.webp" alt="Impresilk">/);
  assert.match(h,/<h1 id="pageTitle" tabindex="-1">/);
  assert.equal((h.match(/src="logo\.webp"/g)||[]).length,2);assert.doesNotMatch(h,/logo\.png/);
  const w=fs.readFileSync(new URL('../logo.webp',import.meta.url));
