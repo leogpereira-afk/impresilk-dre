@@ -314,6 +314,7 @@ export function criarServidor() {
     if (fn === 'equipe-auth') return {ok: true, sistema: 'dre', usuario: 'equipe', nome: 'Auditoria'};
     if (fn === 'dre-financas') return {ok: false, erro: 'Consulta ao Mubisys desligada na auditoria (dados sintéticos).'};
     switch (body?.action) {
+      case 'retrabalhos': return {ok:true,versao:1,itens:[],consultadoEm:AGORA.toISOString(),cobertura:{completa:false,semData:0},fonte:'PCP sintético'};
       case 'permissions': return {ok: true, permissoes: PERMISSOES};
       case 'indice': return {ok: true, itens: regs.map(r => ({id: r.id, atualizadoEm: r.atualizadoEm, apagado: false}))};
       case 'buscar': return {ok: true, itens: regs.filter(r => (body.ids || []).includes(r.id))};

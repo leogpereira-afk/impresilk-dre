@@ -48,10 +48,10 @@ test('celular: tabela não estoura a tela, rótulo de linha sem caixa alta e alv
  assert.match(c,/#appShell>\.sidebar \.menu-toggle\{position:absolute/,'Menu na linha do topo');
  assert.doesNotMatch(bloco(ler('indicadores.css'),'@media(max-width:650px){.ind-nav'),/nowrap/,'as seis áreas quebram linha');
 });
-test('menu: Parâmetros com ícone próprio, Configurações e Ajuda marcam a tela e o diálogo tem nome',()=>{
- const h=ler('index.html'),ic=id=>h.match(new RegExp(id+'"?>\\s*<span class="ic" aria-hidden="true">([^<]+)<'))?.[1];
- assert.ok(ic('data-view="parametros')&&ic('data-view="parametros')!==ic('id="settingsBtn" data-view="config'),'ícones diferentes');
- assert.match(h,/<button id="settingsBtn" data-view="config">/);assert.match(h,/<button id="helpBtn" data-view="ajuda">/);
+test('menu: seis áreas com ícones distintos; Ajuda e diálogo preservam acessibilidade',()=>{
+ const h=ler('index.html'),nav=h.match(/<nav id="viewTabs"[\s\S]*?<\/nav>/)[0],icons=[...nav.matchAll(/class="ic" aria-hidden="true">([^<]+)/g)].map(m=>m[1]);
+ assert.equal(icons.length,6);assert.equal(new Set(icons).size,6);
+ assert.match(h,/<button id="helpBtn" data-view="ajuda">/);
  assert.match(h,/<dialog id="detailDialog" aria-labelledby="detailTitle">/);
 });
 // Ano em todas as telas com meses: as classes novas existem e nenhuma pinta com a cor do dinheiro;

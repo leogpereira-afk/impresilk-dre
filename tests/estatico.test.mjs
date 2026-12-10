@@ -1,9 +1,9 @@
 // Conferências estáticas da v135 (auditoria v133, seção 3): versão única entre página, imports e cache; tokens num bloco só;
 // nenhuma classe CSS sem uso; fonte mínima de 11px no texto HTML; nenhum travessão em frase visível.
-import fs from 'node:fs';import path from 'node:path';import assert from 'node:assert/strict';import {test} from 'node:test';
-const RAIZ=new URL('../',import.meta.url).pathname;
+import fs from 'node:fs';import path from 'node:path';import {fileURLToPath} from 'node:url';import assert from 'node:assert/strict';import {test} from 'node:test';
+const RAIZ=fileURLToPath(new URL('../',import.meta.url));
 const ler=f=>fs.readFileSync(path.join(RAIZ,f),'utf8');
-const CSS=['styles.css','compacto.css','cfo.css','graficos.css','indicadores.css'];
+const CSS=['styles.css','compacto.css','cfo.css','graficos.css','indicadores.css','analise.css'];
 const daRaiz=re=>fs.readdirSync(RAIZ).filter(f=>re.test(f)&&fs.statSync(path.join(RAIZ,f)).isFile()).sort();
 const arvore=d=>fs.readdirSync(path.join(RAIZ,d),{withFileTypes:true}).flatMap(e=>e.isDirectory()?arvore(path.join(d,e.name)):[path.join(d,e.name)]);
 // Comentário de bloco vira linhas em branco: o número da linha continua o do arquivo.
@@ -79,9 +79,9 @@ test('CI: portão visual num job à parte, depois do build, sem segurar a public
  assert.equal(needs('deploy'),'build','o deploy depende só do build');assert.equal(needs('portao-visual'),'build');
  const p=jobs['portao-visual'].join('\n');
  assert.match(p,/npm i --no-save --no-package-lock playwright@1\.62\.1/);assert.match(p,/npx playwright install --with-deps chromium/);
- assert.match(p,/python3 -m http\.server 8793 --bind 127\.0\.0\.1 > \/tmp\/servidor\.log 2>&1 &/);
- assert.match(p,/DRE_URL: http:\/\/127\.0\.0\.1:8793\//);assert.match(p,/node tests\/visual\/regra-cores\.mjs --json portao\.json/);
- assert.match(p,/- if: always\(\)\n\s+uses: actions\/upload-artifact@v4[\s\S]*path: portao\.json/);
+ assert.match(ler('tests/analise-browser.mjs'),/server\.listen\(8793,'127\.0\.0\.1'/,'o aceite serve a aplicação apenas em loopback');
+ assert.match(p,/DRE_EVIDENCIAS: \.test-output\/analise/);assert.match(p,/node tests\/analise-browser\.mjs/);
+ assert.match(p,/- if: always\(\)\n\s+uses: actions\/upload-artifact@v4[\s\S]*path: \.test-output\/analise/);
  assert.doesNotMatch(p,/continue-on-error/,'falha do portão fica vermelha no Actions');
  // o job instala código de terceiros: só lê o repositório, sem herdar pages: write e id-token: write do workflow
  assert.match(p,/\n    permissions:\n      contents: read\n    steps:/,'portão com permissão só de leitura');assert.doesNotMatch(p,/pages:|id-token:/);

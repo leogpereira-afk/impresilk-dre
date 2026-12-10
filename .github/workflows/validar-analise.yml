@@ -1,0 +1,33 @@
+name: Validar reestruturação financeira
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  validar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Regras financeiras e contratos de leitura
+        run: |
+          python3 -m unittest discover -s tests -v
+          node --disable-warning=ExperimentalWarning --test tests/*.test.mjs
+          python3 scripts/build_site.py dist
+      - name: Navegador de teste
+        run: |
+          npm i --no-save --no-package-lock playwright@1.62.1
+          npx playwright install --with-deps chromium
+      - name: Aceite desktop e mobile
+        env:
+          DRE_EVIDENCIAS: .test-output/analise
+        run: node tests/analise-browser.mjs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aceite-financeiro-dados-ficticios
+          path: .test-output/analise

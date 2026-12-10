@@ -1,9 +1,9 @@
 // Código do Mubisys ao lado do código do painel. O painel guarda a numeração antiga
 // do plano (série histórica); o robô traduz a nova. A volta tem de ser exata ou dizer
 // que não sabe — nunca inventar um código que não existe no Mubisys.
-import fs from 'node:fs';import vm from 'node:vm';import assert from 'node:assert/strict';import {test} from 'node:test';import {execFileSync} from 'node:child_process';
+import fs from 'node:fs';import vm from 'node:vm';import assert from 'node:assert/strict';import {test} from 'node:test';import {execFileSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
 const ler=f=>fs.readFileSync(new URL('../'+f,import.meta.url),'utf8');
-const raiz=new URL('..',import.meta.url).pathname;
+const raiz=fileURLToPath(new URL('..',import.meta.url));
 const c={};vm.createContext(c);vm.runInContext(ler('dre-modelo.js'),c);
 const J=s=>JSON.parse(vm.runInContext(`JSON.stringify(${s})`,c));
 const nm=(code,reg=null)=>{c.__reg=reg;return J(`CodigosMubisys.noMubisys(${JSON.stringify(code)},__reg)`);};
@@ -24,7 +24,7 @@ for novo,_ in m.DE_PARA_SUBCONTA+m.DE_PARA_FIXAS+m.DE_PARA_PLANO_NOVO:
 for g in ['2.1','2.2']:
   for i in range(1,25):novos.add(g+'.'+str(i))
 print(json.dumps({n:m.traduzir_plano(n) for n in sorted(novos)}))`;
- const gabarito=JSON.parse(execFileSync('python3',['-c',py],{cwd:raiz,encoding:'utf8'}));
+ const gabarito=JSON.parse(execFileSync(process.env.PYTHON||(process.platform==='win32'?'python':'python3'),['-c',py],{cwd:raiz,encoding:'utf8'}));
  let conferidos=0;const colisoes=[],regras=[...J('CodigosMubisys.DE_PARA_SUBCONTA'),...J('CodigosMubisys.DE_PARA_FIXAS'),...J('CodigosMubisys.DE_PARA_PLANO_NOVO')];
  for(const [novo,canon] of Object.entries(gabarito)){
   // renomeadas, parcelas do Nordeste e a soma 2.13.7 têm teste próprio (não são volta 1 para 1)
