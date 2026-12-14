@@ -1108,13 +1108,122 @@ function revisarConflito(id){const item=getQueue().find(it=>it.opId===id);if(!it
 // acesso). Edição que ainda não chegou à nuvem é tentada antes; se continuar
 // presa, só sai com a pessoa sabendo que ela será apagada.
 function limparCopiaLocal({fila=false}={}){sessionDataset=null;servidorLocal=new Map();for(const k of [STORE_KEY,MONTH_TS_KEY,'impresilk_dre_data',...(fila?[QUEUE_KEY]:[])])try{localStorage.removeItem(k);}catch(_){}return typeof CacheDRE!=='undefined'?CacheDRE.limpar():Promise.resolve();}
+
+// A senha do DRE continua a porta compartilhada (usuário fixo "equipe", em auth.js).
+// O Google entra como a pessoa: conta vinculada e aprovada no Painel, com papel
+// ativo no sistema dre. O crachá tem o mesmo formato e a mesma chave.
+const CHAVE_DRE='impresilk_dre_cracha';
+const URL_ENTRADA='https://heveemylixartyijxewh.supabase.co/functions/v1/acesso-entrar';
+const ESPERA_ENTRADA_MS=8000;
+const AVISO_GOOGLE_FORA='Não consegui abrir o Google neste navegador. Entre com usuário e senha.';
+const AVISO_BOTAO_GOOGLE='Não consegui carregar o botão do Google. Entre com usuário e senha.';
+const MOTIVOS_SENHA_ABERTA=new Set(['pendente','nao_vinculada','desativada','revogada','sem_config','sem-client-id','script','sub_diferente','travada']);
+let botaoGoogleTentado=false,botaoGooglePronto=false,botaoGoogleFalhou=false,entrandoPeloGoogle=false;
+function deveAbrirSenha(r){return !!(r&&!r.token&&MOTIVOS_SENHA_ABERTA.has(r.motivo));}
+function mostrarEntrando(){
+  const o=$$('authOverlay'); if(o) o.hidden=false;
+  const s=$$('appShell'); if(s) s.hidden=true;
+  const e=$$('authEntrando'); if(e){e.hidden=false; if(typeof e.setAttribute==='function') e.setAttribute('aria-busy','true');}
+  const f=$$('authFormulario'); if(f) f.hidden=true;
+}
+function mostrarLogin({erro='',senhaAberta=false,google=true}={}){
+  const o=$$('authOverlay'); if(o) o.hidden=false;
+  const e=$$('authEntrando'); if(e){e.hidden=true; if(typeof e.setAttribute==='function') e.setAttribute('aria-busy','false');}
+  const f=$$('authFormulario'); if(f) f.hidden=false;
+  const form=$$('loginForm'); if(form) form.hidden=!senhaAberta;
+  const abrir=$$('abrirSenha');
+  if(abrir){abrir.hidden=!google; if(typeof abrir.setAttribute==='function') abrir.setAttribute('aria-expanded',senhaAberta?'true':'false');}
+  const g=$$('loginGoogle'); if(g) g.hidden=!google;
+  const err=$$('loginErr'); if(err&&'textContent' in err) err.textContent=erro||'';
+}
+function falhaBotaoGoogle(aviso,google){
+  botaoGoogleFalhou=true;
+  mostrarLogin({erro:aviso,senhaAberta:true,google});
+}
+function scriptGoogle(){
+  const gis=globalThis.google&&google.accounts&&google.accounts.id;
+  if(gis) return Promise.resolve(gis);
+  return new Promise((resolve,reject)=>{
+    if(!document.head||typeof document.createElement!=='function'){reject(new Error('script'));return;}
+    const tag=document.createElement('script');
+    let timer;
+    const ok=()=>{clearTimeout(timer); const id=globalThis.google&&google.accounts&&google.accounts.id; if(id) resolve(id); else reject(new Error('sem google'));};
+    const ruim=()=>{clearTimeout(timer); reject(new Error('script'));};
+    timer=setTimeout(ruim,ESPERA_ENTRADA_MS);
+    if(typeof tag.addEventListener==='function'){tag.addEventListener('load',ok); tag.addEventListener('error',ruim);}
+    else{tag.onload=ok; tag.onerror=ruim;}
+    tag.src='https://accounts.google.com/gsi/client?hl=pt-BR'; tag.async=true; document.head.appendChild(tag);
+  });
+}
+async function montarBotaoGoogle(){
+  if(botaoGoogleTentado) return;
+  botaoGoogleTentado=true;
+  try{
+    if(typeof EntradaGoogle==='undefined'||typeof EntradaGoogle.clientId!=='function'){falhaBotaoGoogle(AVISO_GOOGLE_FORA,false); return;}
+    const id=await EntradaGoogle.clientId();
+    if(!id){falhaBotaoGoogle(AVISO_GOOGLE_FORA,false); return;}
+    const gis=await scriptGoogle();
+    const caixa=$$('loginGoogleBotao');
+    if(!caixa||typeof gis.initialize!=='function'||typeof gis.renderButton!=='function'){falhaBotaoGoogle(AVISO_BOTAO_GOOGLE,true); return;}
+    gis.initialize({client_id:id,callback:resp=>{if(resp&&resp.credential) void concluirGoogle(resp.credential);},ux_mode:'popup',auto_select:false,cancel_on_tap_outside:true});
+    if(typeof caixa.replaceChildren==='function') caixa.replaceChildren();
+    const livre=caixa.clientWidth||280;
+    gis.renderButton(caixa,{type:'standard',theme:'outline',size:'large',text:'signin_with',shape:'rectangular',width:Math.max(200,Math.min(280,livre)),locale:'pt-BR',logo_alignment:'left'});
+    botaoGooglePronto=true; botaoGoogleFalhou=false;
+  }catch(_){falhaBotaoGoogle(AVISO_BOTAO_GOOGLE,true);}
+}
+async function entrarPeloGoogle(credential){
+  const r=await fetch(URL_ENTRADA,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'entrarGoogle',idToken:credential})});
+  let body=null; try{body=await r.json();}catch(_){}
+  const token=body&&body.crachas&&body.crachas.dre&&body.crachas.dre.token;
+  if(r.ok&&token){
+    try{localStorage.removeItem('impresilk_google_sem_auto'); localStorage.setItem(CHAVE_DRE,token);}catch(_){}
+    return {token};
+  }
+  return {motivo:(body&&body.motivo)||'recusado', erro:body&&body.erro};
+}
+async function concluirGoogle(credential){
+  if(entrandoPeloGoogle) return;
+  entrandoPeloGoogle=true;
+  const err=$$('loginErr'); if(err) err.textContent='';
+  try{
+    const r=await entrarPeloGoogle(credential);
+    if(r.token&&AUTH.temCracha()){await onAuthed(); if(AUTH.temCracha()) return;}
+    mostrarLogin({erro:r.erro||'Não consegui entrar com o Google.',senhaAberta:true,google:true});
+  }catch(_){mostrarLogin({erro:'Não consegui entrar com o Google.',senhaAberta:true,google:true});}
+  finally{entrandoPeloGoogle=false;}
+}
+async function entradaAoAbrir(){
+  if(AUTH.temCracha()){mostrarEntrando(); await onAuthed(); if(AUTH.temCracha()) return;}
+  let semAuto=false;
+  try{semAuto=localStorage.getItem('impresilk_google_sem_auto')==='1';}catch(_){}
+  if(semAuto||typeof EntradaGoogle==='undefined'){
+    mostrarLogin({google:typeof EntradaGoogle!=='undefined'});
+    if(typeof EntradaGoogle!=='undefined') await montarBotaoGoogle();
+    return;
+  }
+  mostrarEntrando();
+  const espera=EntradaGoogle.entrarSistema('dre',CHAVE_DRE);
+  const timer=setTimeout(()=>{const e=$$('authEntrando'); if(e&&!e.hidden) mostrarLogin();},ESPERA_ENTRADA_MS);
+  let r;
+  try{r=await espera;}catch(_){r={motivo:'script'};}
+  clearTimeout(timer);
+  if(r&&r.token&&AUTH.temCracha()){await onAuthed(); if(AUTH.temCracha()) return;}
+  const semClient=r?.motivo==='sem-client-id';
+  const jaAbriu=!!($$('loginForm')&&$$('loginForm').hidden===false);
+  mostrarLogin({erro:r?.erro||(semClient?AVISO_GOOGLE_FORA:''),senhaAberta:deveAbrirSenha(r)||jaAbriu,google:!semClient});
+  if(!semClient) await montarBotaoGoogle();
+}
 async function logout(){let q;try{q=getQueue();}catch(_){q=null;}if(q?.length&&navigator.onLine){try{await trySync();}catch(_){}try{q=getQueue();}catch(_){q=null;}}
  if(q===null&&!confirm('A fila de edições deste aparelho está ilegível. Sair apaga essa fila. Para guardar, cancele e use "Baixar backup do DRE" em Sistemas e configurações. Sair mesmo assim?'))return;
  if(q?.length&&!confirm(`${q.length===1?'Uma edição ainda não chegou':q.length+' edições ainda não chegaram'} à nuvem. Sair apaga ${q.length===1?'essa edição':'essas edições'} deste aparelho. Para guardar, cancele e use "Baixar backup do DRE" em Sistemas e configurações. Sair mesmo assim?`))return;
- globalThis.DREIndicadores?.clear();pararAcompanhamentoColeta();AUTH.esquecer();await limparCopiaLocal({fila:true});$$('appShell').hidden=true;$$('authOverlay').hidden=false;$$('loginPass').value='';state.D=null;state.records=[];state.cfg={};state.cfgVersion=null;$$('detailDialog').close();state.permissoes={leitura:true,edicao:false,admin:false};}
+ globalThis.DREIndicadores?.clear();pararAcompanhamentoColeta();try{globalThis.EntradaGoogle?.aoSair?.();}catch(_){}AUTH.esquecer();await limparCopiaLocal({fila:true});$$('appShell').hidden=true;$$('authOverlay').hidden=false;const pass=$$('loginPass'); if(pass) pass.value='';state.D=null;state.records=[];state.cfg={};state.cfgVersion=null;$$('detailDialog').close();state.permissoes={leitura:true,edicao:false,admin:false};mostrarLogin({senhaAberta:botaoGoogleFalhou,erro:botaoGoogleFalhou?AVISO_BOTAO_GOOGLE:'',google:!botaoGoogleFalhou||botaoGooglePronto});await montarBotaoGoogle();}
 function initApp(){
  if(typeof restaurarRota==='function')restaurarRota();
-  $$('loginForm').onsubmit=async e=>{e.preventDefault();$$('loginErr').textContent='';const b=e.target.querySelector('button');b.disabled=true;try{await AUTH.entrar($$('loginPass').value);$$('loginPass').value='';await onAuthed();}catch(err){$$('loginErr').textContent=err.message||'Não foi possível entrar.';}finally{b.disabled=false;}};
+  const formLogin=$$('loginForm');
+  if(formLogin) formLogin.onsubmit=async e=>{e.preventDefault();$$('loginErr').textContent='';const b=e.target.querySelector('button');b.disabled=true;try{await AUTH.entrar($$('loginPass').value);$$('loginPass').value='';await onAuthed();}catch(err){$$('loginErr').textContent=err.message||'Não foi possível entrar.';}finally{b.disabled=false;}};
+  const abrirSenha=$$('abrirSenha');
+  if(abrirSenha) abrirSenha.onclick=()=>{const form=$$('loginForm'); if(!form) return; const vaiAbrir=!!form.hidden; form.hidden=!vaiAbrir; abrirSenha.setAttribute('aria-expanded',vaiAbrir?'true':'false'); if(vaiAbrir) $$('loginPass')?.focus?.();};
   document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{state.view=b.dataset.view;render();});$$('settingsBtn').onclick=()=>{state.view='config';render();};$$('helpBtn').onclick=()=>{state.view='ajuda';render();};$$('logoutBtn').onclick=logout;{const marca=document.querySelector?.('.brand');if(marca)marca.onclick=e=>{e.preventDefault();state.view='inicio';render();};}$$('syncBtn').onclick=()=>coletaControle?.solicitar();
   $$('yearSelect').onchange=e=>{if(telaNoAno())return selecionarAno(e.target.value);const labels=state.records.map(r=>r.label).filter(l=>l.endsWith('/'+e.target.value)).sort((a,b)=>monthSortKey(b)-monthSortKey(a));const desired=state.periodo.split('/')[0]+'/'+e.target.value;state.comparar='';selecionarPeriodo(labels.includes(desired)?desired:(labels[0]||desired));};
   $$('compareSelect').onchange=e=>{if(telaNoAno())return selecionarAnoComparado(e.target.value);
@@ -1123,7 +1232,7 @@ function initApp(){
   $$('detailClose').onclick=()=>$$('detailDialog').close();$$('themeToggle').onclick=()=>{document.body.classList.toggle('dark');localStorage.setItem(THEME_KEY,document.body.classList.contains('dark')?'dark':'light');};document.body.classList.toggle('dark',localStorage.getItem(THEME_KEY)==='dark');
   $$('monthFileInput').onchange=async e=>{if(e.target.files[0])await previewImport(e.target.files[0]);e.target.value='';};$$('restoreInput').onchange=async e=>{if(e.target.files[0])await importarBackup(e.target.files[0]);e.target.value='';};
   window.addEventListener('online',()=>{pullCloud();if(AUTH.temCracha())coletaControle?.consultar();});window.addEventListener('offline',()=>{setSyncState('off','Offline · dados locais');coletaControle?.show();});
-  onAuthed().catch(e=>{$$('loginErr').textContent=e.message;});
+  entradaAoAbrir().catch(e=>{mostrarLogin({senhaAberta:true,erro:e.message||'Não foi possível entrar.'});});
 }
 document.addEventListener('DOMContentLoaded',initApp);
 
