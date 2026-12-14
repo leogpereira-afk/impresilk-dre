@@ -251,3 +251,13 @@ th{font-weight:600}.line{line-height:1.65}.line b{font-weight:550}.line.total b{
 .card>summary>.card-titulo{font:inherit;color:inherit;margin:0;display:inline}
 /* <small> sem tamanho próprio nunca fica abaixo da fonte mínima (o padrão do navegador é "smaller") */
 small{font-size:max(var(--fs-xs),.833em)}
+/* Entrada: Google em destaque, senha recolhida. O estado "Entrando…" não mostra o formulário. */
+.auth-entrando{margin:8px 0 0;text-align:center}
+.login-google{display:flex;flex-direction:column;align-items:center;gap:8px;margin:18px 0 8px}
+.login-google[hidden]{display:none}
+.login-google-rotulo{margin:0;font-weight:650}
+.login-senha-link{display:block;width:100%;margin:4px 0 8px;border:0;background:transparent;color:var(--blue);box-shadow:none}
+.login-senha-link:hover{background:transparent;text-decoration:underline}
+.login-senha-link:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+#loginGoogleBotao{width:100%;min-height:44px;display:flex;justify-content:center}
+#authFormulario[hidden],#authEntrando[hidden],#loginForm[hidden]{display:none}

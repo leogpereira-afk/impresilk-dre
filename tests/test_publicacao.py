@@ -33,7 +33,10 @@ class PacoteTest(unittest.TestCase):
         diretivas={d.split()[0]:d.split()[1:] for d in csp.split('; ')}
         # Só o arquivo exato do leitor de planilhas: o domínio inteiro do CDN
         # serve qualquer pacote do npm/GitHub, inclusive de quem ataca.
-        self.assertEqual(diretivas['script-src'],["'self'",'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'])
+        self.assertEqual(diretivas['script-src'],["'self'",'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js','https://accounts.google.com/gsi/client'])
+        self.assertIn('https://accounts.google.com/gsi/',diretivas['frame-src'])
+        self.assertIn('https://accounts.google.com/gsi/',diretivas['connect-src'])
+        self.assertIn('https://accounts.google.com/gsi/style',diretivas['style-src'])
         self.assertEqual(diretivas['object-src'],["'none'"])
         self.assertNotIn("'unsafe-inline'",diretivas['script-src'])
         self.assertNotIn("'unsafe-eval'",diretivas['script-src'])
