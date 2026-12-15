@@ -10,8 +10,8 @@ const blocosTopo=(txt,sel)=>{const out=[];let prof=0,ini=0;txt=semComentario(txt
  for(let i=0;i<txt.length;i++){const c=txt[i];if(c==='{'){if(prof===0&&txt.slice(ini,i).trim()===sel){const f=txt.indexOf('}',i);out.push(txt.slice(i+1,f));}prof++;}else if(c==='}'){prof--;if(prof===0)ini=i+1;}}
  return out;};
 
-test('tokens: um bloco só no :root da linha 3 e body.dark começando pelas cores dos gráficos',()=>{
- const s=ler('styles.css'),l3=s.split('\n')[2];
+test('tokens: um bloco só no :root das cores e body.dark começando pelas cores dos gráficos',()=>{
+ const s=ler('styles.css'),l3=s.split('\n').find(l=>l.startsWith(':root{--blue:'));
  assert.match(l3,/^:root\{--blue:#284ac7;[^}]*--bg:#f5f7fb;/,'--bg que vale hoje');
  for(const t of ['--chart-in:#2f62d0','--chart-out:#c7424c','--chart-cost:#c7424c','--chart-net:#5b6a86','--cob-ok:#238a7b','--fs-xs:11px','--fs-sm:12px','--fs-md:13px','--fs-base:14px','--fs-lg:16px','--fs-xl:20px'])assert.ok(l3.slice(0,l3.indexOf('}')).includes(t),t);
  assert.match(l3,/body\.dark\{--chart-in:#8fb0ff;--chart-out:#ff8f8c;--chart-cost:#ff8f8c;--chart-net:#b3bdd0;--cob-ok:#58c5b1;--text:/);
@@ -107,7 +107,7 @@ function sw(){
  vm.createContext(c);vm.runInContext(ler('sw.js'),c);
  return {c,ouvintes,caches};
 }
-test('sw.js: reload só no que muda a cada versão e o gerador de PDF num cache próprio',async()=>{
+test('sw.js: reload no HTML, arquivos versionados reutilizáveis e o gerador de PDF num cache próprio',async()=>{
  const t=ler('sw.js');
  assert.match(t,/const CACHE = 'dre-shell-v\d+';/,'formato lido pelo build_site.py');
  assert.match(t,/const VENDOR='dre-vendor-jspdf-1',VENDOR_ARQ=\['\.\/vendor\/jspdf\.umd\.min\.js','\.\/vendor\/jspdf\.plugin\.autotable\.min\.js'\];/);
@@ -115,8 +115,8 @@ test('sw.js: reload só no que muda a cada versão e o gerador de PDF num cache 
  const {ouvintes,caches}=sw();let espera;ouvintes.install({waitUntil:p=>espera=p});await espera;
  const shell=[...caches[Object.keys(caches).find(n=>n.startsWith('dre-shell-v'))].m.values()];
  const recarrega=shell.filter(r=>r.cache==='reload').map(r=>r.url),padrao=shell.filter(r=>r.cache==='default').map(r=>r.url);
- assert.ok(recarrega.includes('./')&&recarrega.includes('./index.html'));assert.ok(recarrega.filter(u=>/\?v=/.test(u)).length>20);
- assert.deepEqual(padrao.sort(),['./icone-192.png','./inter-variable.woff2','./logo.webp']);
+ assert.ok(recarrega.includes('./')&&recarrega.includes('./index.html'));assert.equal(recarrega.length,2);assert.ok(padrao.filter(u=>/\?v=/.test(u)).length>20);
+ assert.deepEqual(padrao.filter(u=>!u.includes('?v=')).sort(),['./icone-192.png','./inter-extra-v1.woff2','./inter-pt-v1.woff2','./logo.webp']);
  assert.deepEqual([...caches['dre-vendor-jspdf-1'].m.keys()],['./vendor/jspdf.umd.min.js','./vendor/jspdf.plugin.autotable.min.js']);
 });
 test('sw.js: falha ao baixar o vendor não derruba a instalação e o activate não apaga o cache do PDF',async()=>{
@@ -135,4 +135,125 @@ test('sw.js: offline, o PDF sai do cache do vendor e a navegação cai no index.
  assert.deepEqual(await pedir('./vendor/jspdf.umd.min.js'),{u:'./vendor/jspdf.umd.min.js'});
  assert.equal((await pedir('./tela-que-nao-existe','navigate')).url,'./index.html');
  assert.equal(await pedir('./nada.js'),'erro');
+});
+
+test('só os recursos estáticos da versão instalada usam o cache antes da rede',async()=>{
+ const {c,ouvintes}=sw();let pronto;
+ ouvintes.install({waitUntil:p=>pronto=p});await pronto;
+ const versão=ler('sw.js').match(/dre-shell-v(\d+)/)[1];
+ const rede=[];c.fetch=async r=>{rede.push(r.url);return {status:200,clone:()=>({})};};
+ const pedir=async caminho=>{
+  let r;
+  ouvintes.fetch({request:{method:'GET',url:'https://x.test/app/'+caminho},respondWith:p=>r=p});return r;
+ };
+ c.caches.match=async u=>{
+  const caminho='./'+String(u.url).split('/app/')[1];
+  return (await c.caches.open('dre-shell-v'+versão)).match(caminho);
+ };
+ const arquivo='styles.css?v='+versão;
+ assert.equal((await pedir(arquivo)).url,'./'+arquivo);
+ await pedir('inter-pt-v1.woff2');
+ assert.deepEqual(rede,[]);
+ await pedir('styles.css?v=0');await pedir('index.html');
+ assert.equal(rede.length,2);
+});
+
+test('partes da fonte cobrem o português e o alfabeto complementar, com uma única pré-carga',()=>{
+ const html=ler('index.html');
+ assert.match(html,/href="inter-pt-v1\.woff2" as="font"/);
+ assert.doesNotMatch(html,/inter-extra-v1/);
+ const regras=ler('styles.css').split('\n').slice(0,2);
+ const codigos=regras.map(r=>{
+  const conjunto=new Set();
+  for(const [,a,b] of r.matchAll(/U\+([\dA-F]+)(?:-([\dA-F]+))?/g)){
+   for(let i=parseInt(a,16);i<=parseInt(b||a,16);i++)conjunto.add(i);
+  }
+  return conjunto;
+ });
+ for(const letra of 'ação À ê Ç É 0,00 R$ € −')assert.ok(codigos[0].has(letra.codePointAt(0)),letra);
+ assert.ok(codigos[1].has('Ж'.codePointAt(0)));
+ assert.equal(new Set([...codigos[0],...codigos[1]]).size,2852);
+ assert.equal(codigos[0].size+codigos[1].size,2852);
+});
+
+test('falta de espaço não ativa meia versão e a navegação online não sobrescreve o HTML instalado',async()=>{
+ const {c,ouvintes}=sw();
+ let ativou=false,pronto;
+ c.self.skipWaiting=()=>{ativou=true;};
+ const cache=await c.caches.open(ler('sw.js').match(/dre-shell-v\d+/)[0]);
+ cache.addAll=async()=>{throw new DOMException('Sem espaço','QuotaExceededError')};
+ ouvintes.install({waitUntil:p=>pronto=p});
+ await assert.rejects(pronto,/Sem espaço/);
+ assert.equal(ativou,false);
+ let gravações=0;
+ cache.put=async()=>{gravações++;};
+ c.fetch=async()=>({status:200,clone:()=>({})});
+ ouvintes.fetch({request:{method:'GET',mode:'navigate',url:'https://x.test/app/index.html'},respondWith:p=>pronto=p});
+ assert.equal((await pronto).status,200);
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(gravações,0);
+});
+
+test('pacote com integridade reutiliza o cache vencido e refaz só os pedidos divergentes', async()=>{
+ const origem='https://x.test/app/';
+ class Pedido extends Request {
+  constructor(u,op){super(typeof u==='string'?new URL(u,origem):u,op);}
+ }
+ for(const caso of ['integro','antigo','invalido','quota']){
+  const {c,ouvintes}=sw();
+  const urls=vm.runInContext('SHELL',c);
+  const hash='sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
+  const integridade=Object.fromEntries(urls.map(url=>[url,hash]));
+  c.Request=Pedido;
+  const fonte=ler('sw.js').replace('const INTEGRIDADE = {};','const INTEGRIDADE = '+JSON.stringify(integridade)+';');
+  vm.runInContext('{'+fonte+'}',c);
+  const cache=await c.caches.open(fonte.match(/dre-shell-v\d+/)[0]);
+  const lotes=[],sondas=[];
+  cache.addAll=async pedidos=>{
+   lotes.push(pedidos);
+   if(caso==='quota')throw new DOMException('Sem espaço','QuotaExceededError');
+   if(caso==='invalido'||(caso==='antigo'&&lotes.length===1))throw new TypeError('Integridade');
+  };
+  c.fetch=async r=>{
+   sondas.push(r);
+   if(r.url.includes('/app.js?'))throw new Error('antigo');
+   return {ok:true,status:200};
+  };
+  let tarefa,ativou=false;
+  c.self.skipWaiting=()=>{ativou=true;};
+  ouvintes.install({waitUntil:p=>tarefa=p});
+  if(caso==='quota'||caso==='invalido'){
+   await assert.rejects(tarefa,caso==='quota'?/Sem espaço/:/Integridade/);
+   assert.equal(ativou,false);
+  }else{
+   await tarefa;
+   assert.equal(ativou,true);
+  }
+  const repetir=caso==='antigo'||caso==='invalido';
+  assert.equal(lotes.length,repetir?2:1);
+  for(const pedidos of lotes){
+   assert.equal(pedidos.length,urls.length);
+   assert.ok(pedidos.every(r=>r.integrity===hash&&r.redirect==='error'));
+  }
+  assert.ok(lotes[0].every(r=>r.cache==='force-cache'));
+  assert.equal(sondas.length,repetir?urls.length:0);
+  assert.ok(sondas.every(r=>r.cache==='only-if-cached'&&r.integrity===hash));
+  if(repetir)assert.ok(lotes[1].every(r=>r.cache===(r.url.includes('/app.js?')?'reload':'force-cache')));
+ }
+});
+
+test('o primeiro registro espera os scripts da página sem atrasar a conferência de quem já usa o DRE',async()=>{
+ const registro=ler('app.js').match(/\(function registrarSW\(\)\{[\s\S]*?\}\)\(\);/)[0];
+ for(const [existente,estado] of [[false,'loading'],[false,'complete'],[true,'loading']]){
+  const eventos={},pedidos=[];
+  const serviceWorker={controller:existente,addEventListener(){},register:async u=>{pedidos.push(u);return {};}};
+  const document={readyState:estado,addEventListener:(tipo,fn,op)=>{eventos[tipo]={fn,op}}};
+  vm.runInNewContext(registro,{navigator:{serviceWorker},location:{protocol:'https:'},document});
+  if(!existente&&estado==='loading'){
+   assert.deepEqual(pedidos,[]);
+   assert.equal(eventos.DOMContentLoaded.op.once,true);
+   eventos.DOMContentLoaded.fn();
+  }
+  assert.deepEqual(pedidos,['./sw.js']);
+ }
 });

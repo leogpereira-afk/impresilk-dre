@@ -57,3 +57,22 @@ class PacoteTest(unittest.TestCase):
     def test_pacote_leva_o_logo_webp(self):
         self.assertIn('logo.webp',build_site.FILES)
         self.assertIn('logo.png',build_site.FILES)
+    def test_integridade_do_pacote_offline_conferida_arquivo_a_arquivo(self):
+        import base64,hashlib,json
+        with tempfile.TemporaryDirectory() as d:
+            build_site.build(d)
+            sw=(Path(d)/'sw.js').read_text()
+            manifesto=re.search(r'const INTEGRIDADE = (\{[^;]+\});',sw)
+            self.assertIsNotNone(manifesto,'o pacote publicado deve ter assinaturas')
+            assinaturas=json.loads(manifesto.group(1))
+            versao=re.search(r'dre-shell-v(\d+)',sw).group(1)
+            self.assertIn('./app.js?v='+versao,assinaturas)
+            self.assertIn('./inter-pt-v1.woff2',assinaturas)
+            self.assertEqual(assinaturas['./'],assinaturas['./index.html'])
+            self.assertNotIn('./data.js',assinaturas)
+            self.assertNotIn('./sw.js',assinaturas)
+            for chave,valor in assinaturas.items():
+                nome=chave[2:].split('?')[0] or 'index.html'
+                self.assertIn(nome,build_site.FILES)
+                calculado=hashlib.sha256((Path(d)/nome).read_bytes()).digest()
+                self.assertEqual(valor,'sha256-'+base64.b64encode(calculado).decode('ascii'),nome)

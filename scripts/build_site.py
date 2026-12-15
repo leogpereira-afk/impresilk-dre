@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Monta o site com lista explícita de arquivos públicos, sem dados financeiros."""
 from pathlib import Path
-import argparse,re,shutil
+import argparse,base64,hashlib,json,re,shutil
 ROOT=Path(__file__).resolve().parents[1]
-FILES=('analise-modelo.js','analise-ui.js','analise.css','permutas.js','dre-3d.css','silk-design.css','silk-compacto.webp','plano-contas.js','auditoria.js','fechamento.js','comparativos.js','cache-local.js','gestao.js','parametros.js','dfc.js','compacto.css','graficos.css','indicadores.js','indicadores-modelo.mjs','indicadores.css','cfo-modelo.js','cfo.js','cfo.css','pdf-cfo.js','vendor/jspdf.umd.min.js','vendor/jspdf.plugin.autotable.min.js','vendor/jspdf-LICENSE.txt','vendor/autotable-LICENSE.txt','index.html','styles.css','app.js','coleta-ui.js','financeiro.js','graficos.js','dre-modelo.js','demonstrativos.js','glossario.js','config.js','auth.js','snippets/entrada-google.js','sw.js','data.js','logo.png','logo.webp','favicon.svg','manifest.webmanifest','icone-192.png','icone-512.png','inter-variable.woff2','inter-OFL.txt')
+FILES=('analise-modelo.js','analise-ui.js','analise.css','permutas.js','dre-3d.css','silk-design.css','silk-compacto.webp','plano-contas.js','auditoria.js','fechamento.js','comparativos.js','cache-local.js','gestao.js','parametros.js','dfc.js','compacto.css','graficos.css','indicadores.js','indicadores-modelo.mjs','indicadores.css','cfo-modelo.js','cfo.js','cfo.css','pdf-cfo.js','vendor/jspdf.umd.min.js','vendor/jspdf.plugin.autotable.min.js','vendor/jspdf-LICENSE.txt','vendor/autotable-LICENSE.txt','index.html','styles.css','app.js','coleta-ui.js','financeiro.js','graficos.js','dre-modelo.js','demonstrativos.js','glossario.js','config.js','auth.js','snippets/entrada-google.js','sw.js','data.js','logo.png','logo.webp','favicon.svg','manifest.webmanifest','icone-192.png','icone-512.png','inter-pt-v1.woff2','inter-extra-v1.woff2','inter-OFL.txt')
 def conferir_pagina(html,sw):
     """O que a página pede precisa ir no pacote e, se leva ?v=, no cache offline.
 
@@ -22,6 +22,25 @@ def conferir_pagina(html,sw):
     if 'Content-Security-Policy' not in html:raise ValueError('A página perdeu a Content-Security-Policy.')
     app=(ROOT/'app.js').read_text()
     if 'cdn.jsdelivr.net/npm/xlsx' in app and "s.integrity = 'sha384-" not in app:raise ValueError('O leitor de planilhas do CDN precisa de integridade (SRI).')
+def preparar_cache(dest,sw,version):
+    """Gerar os hashes somente no pacote publicado, a partir dos arquivos finais."""
+    marcador='const INTEGRIDADE = {};'
+    bloco=re.search(r'const SHELL\s*=\s*\[(.*?)\];',sw,re.S)
+    if sw.count(marcador)!=1 or not bloco:raise ValueError('Conferir o manifesto offline do sw.js')
+    hashes={}
+    for item in bloco.group(1).strip().rstrip(',').split(','):
+        item=item.strip()
+        if not item or item[0] not in ("'", '"', '`') or item[-1]!=item[0]:
+            raise ValueError('O cache offline exige uma lista de caminhos: '+item)
+        url=item[1:-1].replace('${V}',version)
+        nome=url[2:].split('?')[0] or 'index.html'
+        if not url.startswith('./') or nome not in FILES or nome in ('data.js','sw.js') or url in hashes:
+            raise ValueError('Recurso inválido no pacote offline: '+url)
+        digest=hashlib.sha256((dest/nome).read_bytes()).digest()
+        hashes[url]='sha256-'+base64.b64encode(digest).decode('ascii')
+    manifesto=json.dumps(hashes,separators=(',',':'))
+    (dest/'sw.js').write_text(sw.replace(marcador,'const INTEGRIDADE = '+manifesto+';'))
+
 def build(destination):
     sw=(ROOT/'sw.js').read_text();html=(ROOT/'index.html').read_text()
     version=re.search(r"const CACHE = 'dre-shell-v(\d+)'",sw).group(1)
@@ -38,6 +57,7 @@ def build(destination):
     for name in FILES:
         (dest/name).parent.mkdir(parents=True,exist_ok=True)
         shutil.copyfile(ROOT/name,dest/name)
+    preparar_cache(dest,sw,version)
     print('Pacote público validado: %d arquivos, versão %s.'%(len(FILES),version))
 if __name__=='__main__':
     parser=argparse.ArgumentParser();parser.add_argument('destination');args=parser.parse_args();build(args.destination)

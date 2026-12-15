@@ -1,9 +1,8 @@
-// sw.js — Service Worker da PWA. Estratégia NETWORK-FIRST.
+// sw.js — Service Worker da PWA. HTML pela rede. Recursos versionados do cache local.
 //
 // ▶ A cada mudança nos arquivos, SUBA o número do CACHE (v1 → v2 → …). No
-//   evento "activate" apagamos todo cache com nome diferente, o que força os
-//   aparelhos a baixarem a versão nova (evita ficar preso em arquivos antigos).
-const CACHE = 'dre-shell-v151';
+//   evento "activate", limpar somente versões anteriores do DRE.
+const CACHE = 'dre-shell-v152';
 
 // O MESMO número precisa estar no ?v= dos <link>/<script> do index.html. O
 // Service Worker só manda no que passa por ele; o cache HTTP do navegador é
@@ -49,7 +48,8 @@ const SHELL = [
   `./auth.js?v=${V}`,
   `./snippets/entrada-google.js?v=${V}`,
   './logo.webp',
-  './inter-variable.woff2',
+  './inter-pt-v1.woff2',
+  './inter-extra-v1.woff2',
   './icone-192.png',
 ];
 
@@ -58,21 +58,49 @@ const SHELL = [
 // vez e o PDF funciona offline. Trocar o nome só quando o vendor mudar.
 const VENDOR='dre-vendor-jspdf-1',VENDOR_ARQ=['./vendor/jspdf.umd.min.js','./vendor/jspdf.plugin.autotable.min.js'];
 
-// INSTALL: pré-cacheia o shell e assume o controle imediatamente.
-// cache:'reload' só no que muda a cada versão (?v= e a página): sem isto o SW
-// guardaria o que estava no cache HTTP do navegador (o Pages manda max-age=600)
-// e serviria a versão velha até o próximo bump. Logo, fonte e ícone não mudam
-// de versão para versão e podem vir do cache HTTP.
+// build_site.py preenche as assinaturas a partir dos arquivos publicados.
+// No desenvolvimento e em navegadores sem SRI, conservar as regras anteriores.
+const INTEGRIDADE = {};
+async function instalarShell(cache) {
+  if (!Object.keys(INTEGRIDADE).length || !('integrity' in Request.prototype)) {
+    return cache.addAll(SHELL.map(u => new Request(u, {
+      cache: u === './' || u === './index.html' ? 'reload' : 'default'
+    })));
+  }
+  const pedidos = SHELL.map(url => {
+    const integrity = INTEGRIDADE[url];
+    if (!integrity) throw Error('Arquivo sem integridade: ' + url);
+    return new Request(url, {cache: 'force-cache', integrity, redirect: 'error'});
+  });
+  try {
+    // O navegador aceita até o cache HTTP vencido se os bytes coincidirem
+    // com a versão publicada. A instalação continua sendo um único lote.
+    await cache.addAll(pedidos);
+  } catch (erro) {
+    if (erro.name === 'QuotaExceededError') throw erro;
+    // Sondar só o cache HTTP. Baixar novamente apenas os ausentes ou
+    // divergentes, preservando a verificação de integridade no segundo lote.
+    const segunda = await Promise.all(pedidos.map(async pedido => {
+      try {
+        const r = await fetch(new Request(pedido, {mode: 'same-origin', cache: 'only-if-cached'}));
+        if (r.ok && !r.redirected && r.status !== 206) return new Request(pedido);
+      } catch { /* arquivo ausente ou antigo */ }
+      return new Request(pedido, {cache: 'reload'});
+    }));
+    await cache.addAll(segunda);
+  }
+}
+
 // O vendor do PDF entra no mesmo waitUntil, mas uma falha nele não derruba a
 // instalação (o PDF só fica sem funcionar offline).
 self.addEventListener('install', (e) => {
   e.waitUntil(Promise.all([
-    caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: /\?v=|^\.\/(index\.html)?$/.test(u) ? 'reload' : 'default' })))),
+    caches.open(CACHE).then(instalarShell),
     caches.open(VENDOR).then(async (c) => { for (const u of VENDOR_ARQ) if (!(await c.match(u))) await c.add(u).catch(() => {}); }).catch(() => {}),
   ]).then(() => self.skipWaiting()));
 });
 
-// ACTIVATE: remove caches antigos (qualquer nome != CACHE atual) e assume o
+// ACTIVATE: remove somente versões antigas deste aplicativo e assume o
 // controle das abas já abertas.
 self.addEventListener('activate', (e) => {
   e.waitUntil(
@@ -93,7 +121,10 @@ self.addEventListener('activate', (e) => {
   );
 });
 
-// FETCH: network-first.
+// Somente URLs exatas do pacote instalado. Uma nova versão do HTML pode
+// apontar para scripts mais novos enquanto o próximo SW ainda se instala.
+const IMUTAVEIS = new Set(SHELL.filter(u => u.includes('?v=') || u.endsWith('.woff2'))
+  .map(u => new URL(u, self.location).href));
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   const url = new URL(req.url);
@@ -103,30 +134,21 @@ self.addEventListener('fetch', (e) => {
   if (url.pathname.endsWith('/data.js')) return;
   if (url.origin !== self.location.origin || !url.pathname.startsWith(new URL('./',self.location).pathname)) return;
 
-  e.respondWith(
-    fetch(req)
-      .then((resp) => {
-        // Online: atualiza o cache com a versão fresca (só respostas válidas
-        // do nosso próprio domínio).
-        if (resp && resp.status === 200 && (url.origin === self.location.origin)) {
-          const copia = resp.clone();
-          caches.open(CACHE).then((c) => c.put(req, copia));
-        }
-        return resp;
-      })
-      .catch(async () => {
-        // Offline: serve do cache (o shell desta versão ou o vendor do PDF).
-        // Navegação (abrir o app) cai no index.html.
-        const cacheado = await caches.match(req);
-        if (cacheado) return cacheado;
-        const ownCache = await caches.open(CACHE);
-        // './index.html', nao '/index.html': no GitHub Pages o app mora em
-        // /impresilk-dre/, e a barra sozinha aponta para a RAIZ do dominio --
-        // que nao esta no cache. Offline, abrir o app dava tela em branco.
-        if (req.mode === 'navigate') {
-          return (await ownCache.match('./index.html')) || Response.error();
-        }
-        return Response.error();
-      })
-  );
+  if (IMUTAVEIS.has(url.href)) {
+    e.respondWith(caches.match(req, {cacheName: CACHE}).catch(() => null)
+      .then(copia => copia || fetch(req)));
+    return;
+  }
+  // Só o instalador pode substituir os arquivos da versão completa.
+  // Se a próxima instalação falhar, a entrada offline ainda precisa apontar
+  // para os mesmos scripts e estilos que já estão guardados neste aparelho.
+  e.respondWith(fetch(req).catch(async () => {
+    const cacheado = await caches.match(req);
+    if (cacheado) return cacheado;
+    if (req.mode === 'navigate') {
+      const cache = await caches.open(CACHE);
+      return (await cache.match('./index.html')) || Response.error();
+    }
+    return Response.error();
+  }));
 });

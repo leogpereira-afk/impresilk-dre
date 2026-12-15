@@ -283,3 +283,21 @@ test('confronto parcial nunca publica soma incompleta',async()=>{
  const c=client();c.apiFn=async()=>({ok:true,parcial:true,aviso:'Janela incompleta'});
  await assert.rejects(vm.runInContext("consultarPeriodoMubi({de:'2026-11-01',ate:'2026-11-30'},'2026-11-15')",c),/incompleta/);
 });
+
+test('configuração e índice leem em paralelo depois da autorização, sem aplicar uma metade sozinha',async()=>{
+ const c=client(); c.AUTH={temCracha:()=>true}; c.toast=()=>{}; c.boot=telaFalsa(c);
+ const banco=cacheFalso(c), ordem=[];
+ let liberaIndice;
+ c.api=apiBase({
+  permissions:()=>{ordem.push('permissoes');return {permissoes:{leitura:true}};},
+  indice:()=>{ordem.push('indice');return new Promise(r=>liberaIndice=r);},
+  getCfg:()=>{ordem.push('cfg');return {ok:true,cfg:{exemplo:1},atualizadoEm:'v1'};}
+ });
+ const leitura=vm.runInContext('pullCloud()',c);
+ await new Promise(r=>setImmediate(r));
+ assert.deepEqual(ordem,['permissoes','indice','cfg']);
+ assert.equal(banco.gravacoes.length,0);
+ liberaIndice({ok:true,itens:[]});
+ await leitura;
+ assert.equal(banco.base.cfg.exemplo,1);
+});

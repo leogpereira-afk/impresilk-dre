@@ -464,10 +464,15 @@ async function lerNuvem(manual=false){
     const permissions=await api('permissions');state.permissoes=permissions.permissoes||{leitura:true,edicao:false,admin:false};
     let filaAntes=0;try{filaAntes=getQueue().length;}catch(_){}
     if(state.permissoes.edicao)try{await trySync();}catch(e){toast('Edições locais preservadas; envio pendente.','err');}
-    const lido=await lerMesesDaNuvem(),all=lido.todos;
-    const rc=await api('getCfg');if(!rc.ok)throw new Error('Não foi possível conferir as configurações.');
-    // Saiu ou trocou de pessoa durante a leitura: nada é gravado nem desenhado.
     if(crachaAgora()!==cracha)return;
+    // As duas leituras começam só depois da fila. Esperar ambas mesmo se
+    // alguma falhar evita sobrepor a próxima sincronização a esta.
+    const [meses,config]=await Promise.allSettled([lerMesesDaNuvem(),api('getCfg')]);
+    if(crachaAgora()!==cracha)return;
+    if(meses.status==='rejected')throw meses.reason;
+    if(config.status==='rejected')throw config.reason;
+    const lido=meses.value,all=lido.todos,rc=config.value;
+    if(!rc?.ok)throw new Error('Não foi possível conferir as configurações.');
     const cfgMudou=(rc.atualizadoEm||null)!==(state.cfgVersion||null);state.cfg=rc.cfg||{};state.cfgVersion=rc.atualizadoEm||null;if(typeof carregarGestao==='function')carregarGestao();
     const pend=getQueue();const map=new Map(all.filter(r=>!r.apagado).map(r=>[r.id,normalizeRecord(r)]));
     for(const item of pend){if(item.registro){const rem=map.get(item.registro.id);if(rem&&rem.atualizadoEm!==item.registro.baseAtualizadoEm&&!item.conflito)item.conflito={servidor:rem};map.set(item.registro.id,item.registro);}}
@@ -1244,9 +1249,16 @@ document.addEventListener('DOMContentLoaded',initApp);
 (function registrarSW(){
   if(typeof navigator==='undefined'||typeof location==='undefined'||!('serviceWorker' in navigator)||location.protocol!=='https:')return;
   const tinhaVersao=!!navigator.serviceWorker.controller;
-  navigator.serviceWorker.register('./sw.js').then(reg=>{
-    document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')reg.update().catch(()=>{});});
-  }).catch(()=>{});
+  function registrar(){
+    navigator.serviceWorker.register('./sw.js').then(reg=>{
+      document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')reg.update().catch(()=>{});});
+    }).catch(()=>{});
+  }
+  // A instalação usa o cache HTTP dos scripts. Na primeira visita, evitar
+  // disputar a rede com os scripts que vêm depois de app.js no HTML.
+  if(!tinhaVersao&&document.readyState==='loading'){
+    document.addEventListener('DOMContentLoaded',registrar,{once:true});
+  }else registrar();
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(tinhaVersao)avisarVersaoNova();});
 })();
 function avisarVersaoNova(){
