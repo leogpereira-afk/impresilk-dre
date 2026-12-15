@@ -1143,6 +1143,7 @@ function mostrarLogin({erro='',senhaAberta=false,google=true}={}){
 }
 function falhaBotaoGoogle(aviso,google){
   botaoGoogleFalhou=true;
+  if(AUTH.temCracha?.()) return;
   mostrarLogin({erro:aviso,senhaAberta:true,google});
 }
 function scriptGoogle(){
@@ -1202,18 +1203,23 @@ async function entradaAoAbrir(){
   if(AUTH.temCracha()){mostrarEntrando(); await onAuthed(); if(AUTH.temCracha()) return;}
   let semAuto=false;
   try{semAuto=localStorage.getItem('impresilk_google_sem_auto')==='1';}catch(_){}
-  if(semAuto||typeof EntradaGoogle==='undefined'){
-    mostrarLogin({google:typeof EntradaGoogle!=='undefined'});
-    if(typeof EntradaGoogle!=='undefined') await montarBotaoGoogle();
+  // A senha fica disponível desde o início mesmo com a rede ou o Google lentos.
+  if(typeof EntradaGoogle==='undefined'){
+    mostrarLogin({google:false,senhaAberta:true,erro:AVISO_GOOGLE_FORA});
     return;
   }
-  mostrarEntrando();
-  const espera=EntradaGoogle.entrarSistema('dre',CHAVE_DRE);
-  const timer=setTimeout(()=>{const e=$$('authEntrando'); if(e&&!e.hidden) mostrarLogin();},ESPERA_ENTRADA_MS);
+  mostrarLogin();
+  if(semAuto){await montarBotaoGoogle();return;}
+  const caixa=$$('loginGoogleBotao');
+  if(caixa) caixa.textContent='Verificando sua conta…';
   let r;
-  try{r=await espera;}catch(_){r={motivo:'script'};}
-  clearTimeout(timer);
-  if(r&&r.token&&AUTH.temCracha()){await onAuthed(); if(AUTH.temCracha()) return;}
+  try{r=await EntradaGoogle.entrarSistema('dre',CHAVE_DRE);}catch(_){r={motivo:'script'};}
+  if(caixa) caixa.textContent='';
+  if(r?.motivo==='cancelado'){
+    if(!AUTH.temCracha()) await montarBotaoGoogle();
+    return;
+  }
+  if(r&&r.token&&AUTH.temCracha()){mostrarEntrando();await onAuthed(); if(AUTH.temCracha()) return;}
   const semClient=r?.motivo==='sem-client-id';
   const jaAbriu=!!($$('loginForm')&&$$('loginForm').hidden===false);
   mostrarLogin({erro:r?.erro||(semClient?AVISO_GOOGLE_FORA:''),senhaAberta:deveAbrirSenha(r)||jaAbriu,google:!semClient});
@@ -1226,9 +1232,26 @@ async function logout(){let q;try{q=getQueue();}catch(_){q=null;}if(q?.length&&n
 function initApp(){
  if(typeof restaurarRota==='function')restaurarRota();
   const formLogin=$$('loginForm');
-  if(formLogin) formLogin.onsubmit=async e=>{e.preventDefault();$$('loginErr').textContent='';const b=e.target.querySelector('button');b.disabled=true;try{await AUTH.entrar($$('loginPass').value);$$('loginPass').value='';await onAuthed();}catch(err){$$('loginErr').textContent=err.message||'Não foi possível entrar.';}finally{b.disabled=false;}};
+  if(formLogin) formLogin.onsubmit=async e=>{
+    e.preventDefault();
+    globalThis.EntradaGoogle?.cancelarAutomatico?.();
+    $$('loginErr').textContent='';
+    const b=e.target.querySelector('button');
+    b.disabled=true;
+    try{await AUTH.entrar($$('loginPass').value);$$('loginPass').value='';await onAuthed();}
+    catch(err){$$('loginErr').textContent=err.message||'Não foi possível entrar.';}
+    finally{b.disabled=false;}
+  };
   const abrirSenha=$$('abrirSenha');
-  if(abrirSenha) abrirSenha.onclick=()=>{const form=$$('loginForm'); if(!form) return; const vaiAbrir=!!form.hidden; form.hidden=!vaiAbrir; abrirSenha.setAttribute('aria-expanded',vaiAbrir?'true':'false'); if(vaiAbrir) $$('loginPass')?.focus?.();};
+  if(abrirSenha) abrirSenha.onclick=()=>{
+    const form=$$('loginForm');
+    if(!form) return;
+    const vaiAbrir=!!form.hidden;
+    if(vaiAbrir) globalThis.EntradaGoogle?.cancelarAutomatico?.();
+    form.hidden=!vaiAbrir;
+    abrirSenha.setAttribute('aria-expanded',vaiAbrir?'true':'false');
+    if(vaiAbrir) $$('loginPass')?.focus?.();
+  };
   document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{state.view=b.dataset.view;render();});$$('settingsBtn').onclick=()=>{state.view='config';render();};$$('helpBtn').onclick=()=>{state.view='ajuda';render();};$$('logoutBtn').onclick=logout;{const marca=document.querySelector?.('.brand');if(marca)marca.onclick=e=>{e.preventDefault();state.view='inicio';render();};}$$('syncBtn').onclick=()=>coletaControle?.solicitar();
   $$('yearSelect').onchange=e=>{if(telaNoAno())return selecionarAno(e.target.value);const labels=state.records.map(r=>r.label).filter(l=>l.endsWith('/'+e.target.value)).sort((a,b)=>monthSortKey(b)-monthSortKey(a));const desired=state.periodo.split('/')[0]+'/'+e.target.value;state.comparar='';selecionarPeriodo(labels.includes(desired)?desired:(labels[0]||desired));};
   $$('compareSelect').onchange=e=>{if(telaNoAno())return selecionarAnoComparado(e.target.value);

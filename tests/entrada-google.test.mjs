@@ -297,3 +297,88 @@ test('a página copia o trecho, recolhe a senha e não traz segredo',()=>{
   assert.match(ler('sw.js'),/\.\/snippets\/entrada-google\.js\?v=\$\{V\}/);
   assert.match(ler('scripts/build_site.py'),/snippets\/entrada-google\.js/);
 });
+
+test('sem crachá o botão de senha aparece antes da resposta e a configuração é consultada uma vez', async()=>{
+  const {ctx,el}=pagina();
+  ctx.google=googleFalso({cair:true});
+  const tarefa=ctx.entradaAoAbrir();
+  assert.equal(el('authEntrando').hidden,true);
+  assert.equal(el('authFormulario').hidden,false);
+  assert.equal(el('abrirSenha').hidden,false);
+  assert.equal(el('loginForm').hidden,true);
+  await tarefa;
+  assert.deepEqual(ctx.pedidos.map(p=>p.action),['configGoogle']);
+});
+
+test('sem sessão e com saída explícita não pede seleção automática, mas o botão continua disponível', async()=>{
+  const {ctx,el,box}=pagina();
+  box.set('impresilk_google_sem_auto','1');
+  ctx.google=googleFalso({credential:'ignorar'});
+  ctx.google.accounts.id.prompt=()=>assert.fail('não pedir Google automático');
+  ctx.google.accounts.id.initialize=op=>assert.equal(op.auto_select,false);
+  await ctx.entradaAoAbrir();
+  assert.deepEqual(ctx.pedidos.map(p=>p.action),['configGoogle']);
+  assert.equal(ctx.google.accounts.id.ultimo.text,'signin_with');
+  assert.equal(el('abrirSenha').hidden,false);
+  assert.equal(box.has('impresilk_dre_cracha'),false);
+});
+
+test('acesso automático ainda funciona sem interação e sem consultas repetidas',async()=>{
+  const {ctx,box}=pagina();
+  ctx.google=googleFalso({credential:'auto'});
+  ctx.respostaGoogle=()=>({ok:true,json:async()=>({crachas:{dre:{token:'automatico'}}})});
+  await ctx.entradaAoAbrir();
+  assert.equal(ctx.entrou,true);
+  assert.equal(box.get('impresilk_dre_cracha'),'automatico');
+  assert.deepEqual(ctx.pedidos.map(p=>p.action),['configGoogle','entrarGoogle']);
+});
+
+test('abrir senha cancela o Google durante configuração, prompt ou resposta, inclusive após enviar senha',async()=>{
+  for(const etapa of ['config','prompt','resposta','falha']){
+    const {ctx,box,el}=pagina();
+    let callback,liberar,terminou;
+    const respostaPendente=etapa==='resposta'||etapa==='falha';
+    const trava=new Promise(ok=>liberar=ok);
+    const fetch=ctx.fetch;
+    ctx.fetch=async(url,op)=>{
+      const acao=JSON.parse(op.body).action;
+      if((etapa==='config'&&acao==='configGoogle')||(respostaPendente&&acao==='entrarGoogle'))await trava;
+      if(etapa==='falha'&&acao==='entrarGoogle') throw new Error('rede');
+      return fetch(url,op);
+    };
+    ctx.google=googleFalso({});
+    ctx.google.accounts.id.initialize=op=>{
+      if(op.auto_select){
+        callback=op.callback;
+        if(respostaPendente)callback({credential:'auto'});
+      }
+    };
+    ctx.respostaGoogle=()=>({ok:true,json:async()=>({crachas:{dre:{token:'tardio'}}})});
+    const iniciar=ctx.entradaAoAbrir;
+    ctx.entradaAoAbrir=()=>terminou=iniciar();
+    ctx.initApp();
+    await new Promise(setImmediate);
+    el('abrirSenha').onclick();
+    assert.equal(el('loginForm').hidden,false);
+    assert.equal(el('loginPass').focou,true);
+    if(respostaPendente){
+      el('loginPass').value='senha';
+      await el('loginForm').onsubmit({preventDefault(){},target:{querySelector:()=>({disabled:false})}});
+      assert.equal(box.get('impresilk_dre_cracha'),'por-senha');
+    }
+    liberar();
+    if(etapa==='prompt')callback({credential:'auto'});
+    await terminou;
+    if(respostaPendente){
+      assert.equal(box.get('impresilk_dre_cracha'),'por-senha');
+      assert.equal(el('authOverlay').hidden,true);
+    }else{
+      assert.equal(ctx.pedidos.some(p=>p.action==='entrarGoogle'),false);
+      assert.equal(box.has('impresilk_dre_cracha'),false);
+      assert.equal(el('loginForm').hidden,false);
+      assert.equal(ctx.entrou,undefined);
+    }
+    assert.equal(ctx.pedidos.filter(p=>p.action==='configGoogle').length,1);
+    assert.equal(box.has('impresilk_google_sem_auto'),false);
+  }
+});

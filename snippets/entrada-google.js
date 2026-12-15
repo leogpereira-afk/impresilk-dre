@@ -40,11 +40,16 @@
     });
   }
 
+  // O botão e a tentativa automática usam a mesma configuração pública.
+  // Só nesta página, sem guardar credenciais ou respostas de login.
+  var configuracao;
   function clientId() {
-    return post({ action: "configGoogle" }).then(function (r) {
+    if (configuracao) return configuracao;
+    configuracao = post({ action: "configGoogle" }).then(function (r) {
       var id = r.body && r.body.clientId;
       return typeof id === "string" ? id : "";
     }).catch(function () { return ""; });
+    return configuracao;
   }
 
   function script() {
@@ -68,13 +73,22 @@
     try { return localStorage.getItem(CHAVE_SEM_AUTO) === "1"; } catch (e) { return false; }
   }
 
+  var automatica;
+  function cancelarAutomatico() {
+    var anterior = automatica;
+    automatica = null;
+    if (anterior && anterior.parar) anterior.parar();
+  }
+
   /** credential do Google, ou null se o silêncio não deu. */
-  function silencio(id) {
+  function silencio(id, tentativa) {
     return script().then(function (gis) {
+      if (tentativa !== automatica || semAuto()) return null;
       return new Promise(function (resolve) {
         var terminou = false;
-        var fim = function (valor) { if (!terminou) { terminou = true; clearTimeout(timer); resolve(valor); } };
+        var fim = function (valor) { if (!terminou) { terminou = true; tentativa.parar = null; clearTimeout(timer); resolve(valor); } };
         var timer = setTimeout(function () { fim(null); }, 8000);
+        tentativa.parar = function () { fim(null); try { gis.cancel(); } catch (e) {} };
         try {
           gis.initialize({
             client_id: id,
@@ -102,11 +116,18 @@
     try { if (localStorage.getItem(chave)) return Promise.resolve({ token: localStorage.getItem(chave) }); }
     catch (e) { /* segue para o Google */ }
     if (semAuto()) return Promise.resolve({ motivo: "sem-auto" });
+    cancelarAutomatico();
+    var tentativa = automatica = {};
+    function cancelada() { return tentativa !== automatica || semAuto(); }
     return clientId().then(function (id) {
+      if (cancelada()) return { motivo: "cancelado" };
       if (!id) return { motivo: "sem-client-id" };
-      return silencio(id).then(function (credential) {
+      return silencio(id, tentativa).then(function (credential) {
+        if (cancelada()) return { motivo: "cancelado" };
         if (!credential) return { motivo: "silencio" };
         return post({ action: "entrarGoogle", idToken: credential }).then(function (r) {
+          // A pessoa pode ter escolhido a senha enquanto o servidor respondia.
+          if (cancelada()) return { motivo: "cancelado" };
           var token = r.body && r.body.crachas && r.body.crachas[sistema] && r.body.crachas[sistema].token;
           if (r.ok && token) {
             try { localStorage.removeItem(CHAVE_SEM_AUTO); localStorage.setItem(chave, token); } catch (e) {}
@@ -115,13 +136,18 @@
           return { motivo: (r.body && r.body.motivo) || "recusado", erro: r.body && r.body.erro };
         });
       });
+    }).catch(function (erro) {
+      if (cancelada()) return { motivo: "cancelado" };
+      throw erro;
     });
   }
 
   function aoSair() {
+    cancelarAutomatico();
+    configuracao = null;
     try { localStorage.setItem(CHAVE_SEM_AUTO, "1"); } catch (e) {}
     try { global.google.accounts.id.disableAutoSelect(); } catch (e) {}
   }
 
-  global.EntradaGoogle = { entrarSistema: entrarSistema, aoSair: aoSair, clientId: clientId };
+  global.EntradaGoogle = { entrarSistema: entrarSistema, cancelarAutomatico: cancelarAutomatico, aoSair: aoSair, clientId: clientId };
 })(typeof window !== "undefined" ? window : globalThis);
