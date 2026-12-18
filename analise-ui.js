@@ -317,7 +317,7 @@
     return `<button type="button" ${attr}>${esc(t)}</button>`;
   }
   // A linha da conta já participa do total da rubrica. Expandir só altera a apresentação.
-  const expansao={abertos:new Set(),mensal:false};
+  const expansao={abertos:new Set(),mensal:false,ocultarZeradas:false};
   const cacheInternas=new WeakMap();
   function contasInternas(f){
     if(!cacheInternas.has(f)){
@@ -332,7 +332,21 @@
     const meses=telaNoAno()?mesesDoAno(f):[];
     const pares=meses.map((m,i)=>[m,anterior?(meses[i-1]||fotoMes(M.deslocar(m.label,-1))):
       p?fotoMes(m.label.split('/')[0]+'/'+anoDe(p)):null]);
-    const grupos=new Set();
+    const grupos=new Set(),ocultas=new Set();
+    // Uma só seleção para a matriz e o acumulado. Um estorno pode zerar o
+    // total do ano mesmo com movimento mensal. Ausência de dados não é zero.
+    const periodos=expansao.ocultarZeradas?[...new Set([f,p,...pares.flat()].filter(Boolean))]:[];
+    function zerada(k,id){
+      let temZero=false;
+      for(const m of periodos){
+        const valor=id?internaDe(m,k,id)?.valor:m.valores[k];
+        if(valor==null)continue;
+        if(valor!==0)return false;
+        temZero=true;
+      }
+      if(temZero)ocultas.add(k+'|'+(id||''));
+      return temZero;
+    }
     function montar(fotos){
       const dados=fotos.filter(Boolean).map(contasInternas);
       const linhas=[];
@@ -341,6 +355,10 @@
         const itens=new Map();
         for(const d of dados)for(const [id,item] of d[k]||[]){
           if(!itens.has(id))itens.set(id,item);
+        }
+        if(expansao.ocultarZeradas){
+          for(const id of itens.keys())if(zerada(k,id))itens.delete(id);
+          if(!itens.size&&!subtotal(k)&&zerada(k))continue;
         }
         if(itens.size)grupos.add(k);
         linhas.push({k,t,quantidade:itens.size});
@@ -351,27 +369,39 @@
       return linhas;
     }
     const periodo=montar([f,p]),matriz=meses.length?montar(modo==='vertical'?meses:pares.flat()):[];
-    return {periodo,matriz,pares,anterior,grupos:[...grupos]};
+    return {periodo,matriz,pares,anterior,grupos:[...grupos],ocultas:ocultas.size};
   }
   function controlesInternas(d,modo,p){
     const abertos=d.grupos.filter(k=>expansao.abertos.has(k)).length;
     const todos=abertos===d.grupos.length;
     const botao=d.grupos.length?`<button type="button" class="a-button av-todas" data-a-todas="${d.grupos.join(',')}" aria-expanded="${todos}">
       <svg width="17" height="17" viewBox="0 0 18 18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="2" y="2" width="14" height="14" rx="3"/><path d="M5.5 9h7${todos?'':'M9 5.5v7'}"/></svg>
-      ${todos?'Recolher tudo':'Expandir tudo'}</button><span class="av-contagem" aria-live="polite">${abertos} de ${d.grupos.length} grupos abertos</span>`:
-      '<span class="av-contagem">Sem contas internas para este período.</span>';
+      ${todos?'Recolher tudo':'Expandir tudo'}</button>`:'';
+    const ativo=expansao.ocultarZeradas;
+    const filtro=`<button type="button" class="a-button av-zeradas" data-a-zeradas aria-pressed="${ativo}" title="${ativo?'Voltar a mostrar todas as linhas':'Ocultar linhas com valor zero em todos os períodos informados'}">
+      <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        ${ativo?'<path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/>':'<path d="M3 3l18 18M9 5q7-2 13 7l-3 4M6 6l-4 6q6 9 15 6M9 10a3 3 0 0 0 5 5"/>'}
+      </svg>${ativo?'Mostrar zeradas':'Ocultar zeradas'}</button>`;
+    const status=d.grupos.length?`${abertos} de ${d.grupos.length} grupos abertos`:'Sem contas internas visíveis';
+    const contagem=`<span class="av-contagem" aria-live="polite">${status}${ativo?' · '+d.ocultas+(d.ocultas===1?' linha oculta':' linhas ocultas'):''}</span>`;
     const escolha=modo==='horizontal'&&d.pares.length?`<label>Comparar cada mês com
       <select id="avReferenciaMatriz"><option value="ano" ${d.anterior?'':'selected'}>Mesmo mês de ${esc(anoDe(p))}</option>
       <option value="mes" ${d.anterior?'selected':''}>Mês anterior</option></select></label>`:'';
-    return `<div class="av-controles">${botao}${escolha}</div>`;
+    return `<div class="av-controles">${botao}${filtro}${contagem}${escolha}</div>`;
   }
   function tratarExpansao(b){
     const d=b.dataset,grupo=d.aGrupo;
-    if(!grupo&&!('aTodas' in d))return false;
-    const chaves=grupo?[grupo]:d.aTodas.split(',');
-    const abrir=b.getAttribute('aria-expanded')!=='true';
-    for(const k of chaves)abrir?expansao.abertos.add(k):expansao.abertos.delete(k);
-    const alvo=grupo?(b.closest('.a-anual')?'.a-anual':'.av-periodo')+' [data-a-grupo="'+grupo+'"]':'[data-a-todas]';
+    let alvo;
+    if('aZeradas' in d){
+      expansao.ocultarZeradas=!expansao.ocultarZeradas;
+      alvo='[data-a-zeradas]';
+    }else{
+      if(!grupo&&!('aTodas' in d))return false;
+      const chaves=grupo?[grupo]:d.aTodas.split(',');
+      const abrir=b.getAttribute('aria-expanded')!=='true';
+      for(const k of chaves)abrir?expansao.abertos.add(k):expansao.abertos.delete(k);
+      alvo=grupo?(b.closest('.a-anual')?'.a-anual':'.av-periodo')+' [data-a-grupo="'+grupo+'"]':'[data-a-todas]';
+    }
     const acima=b.getBoundingClientRect().top;
     const areas=[...document.querySelectorAll('#pageContent .av-scroll')].map(el=>[el.scrollLeft,el.scrollTop]);
     const cmv=document.querySelector('#pageContent .av-cmv')?.open;
@@ -581,6 +611,7 @@
       const d=prepararAnalise(f,p,rows,modo);
       const pares=[[f,p,d.periodo],...d.pares.map(([m,r])=>[m,r,d.matriz])];
       if(d.anterior&&d.pares.length)meta.push(['Comparação mensal','Mês anterior']);
+      if(expansao.ocultarZeradas)meta.push(['Filtro','Ocultar zeradas']);
       if(d.periodo.some(l=>l.item)||d.matriz.some(l=>l.item))meta.push(['As contas detalham cada grupo e já estão incluídas no total. † Subtotal de meses com registro.']);
       const cab=['Período','Rubrica','Valor','% receita bruta',...(p?['Referência','Valor anterior','% receita anterior',...(modo==='vertical'?['Diferença (p.p.)']:['Variação R$','Variação %'])]:[])];
       const periodo=m=>titulo(m)+(m.parcial?' *':'');

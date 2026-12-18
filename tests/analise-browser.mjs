@@ -77,9 +77,50 @@ async function verificarExpansao(page,mobile){
   assert.match(await todas.innerText(),/Expandir tudo/i);
   assert.doesNotMatch(await page.evaluate(()=>JSON.stringify(ImpresilkAnalise.exportRows())),/DAS Impresilk/);
 }
+async function verificarZeradas(page){
+  // Dois anos completos para testar tanto os doze meses quanto o acumulado.
+  await page.evaluate(()=>selecionarAno(2025));
+  await page.selectOption('#aCompararPeriodo','2024');
+  const filtro=page.locator('#pageContent [data-a-zeradas]');
+  const todas=page.locator('#pageContent [data-a-todas]');
+  const conta=nome=>page.locator('tr.av-interna:visible').filter({hasText:nome});
+  const zerada=conta('Seguro fictício');
+  const totais=()=>page.locator('.av-tabela tr.av-subtotal').allTextContents();
+  const exportado=()=>page.evaluate(()=>JSON.stringify(ImpresilkAnalise.exportRows()));
+  await page.locator('[data-a-dre-modo="vertical"]').click();
+  assert.equal(await filtro.getAttribute('aria-pressed'),'false');
+  assert.match(await filtro.innerText(),/Ocultar zeradas/i);
+  await todas.click();
+  const vertical=await totais();
+  assert.equal(await zerada.count(),2);
+  assert.match(await exportado(),/Seguro fictício/);
+  await filtro.click();
+  assert.equal(await filtro.getAttribute('aria-pressed'),'true');
+  assert.match(await filtro.innerText(),/Mostrar zeradas/i);
+  assert.equal(await zerada.count(),0);
+  assert.doesNotMatch(await exportado(),/Seguro fictício/);
+  assert.deepEqual(await totais(),vertical);
+  await page.locator('[data-a-dre-modo="horizontal"]').click();
+  assert.equal(await filtro.getAttribute('aria-pressed'),'true');
+  const horizontal=await totais();
+  await todas.click();
+  await todas.click();
+  assert.equal(await zerada.count(),0);
+  // Água custa 400 em todos os meses. Variação zero não significa saldo zero.
+  assert.equal(await conta('Água').count(),2);
+  assert.match(await conta('Água').first().locator('td').first().innerText(),/400,00.*0,0%/s);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  await filtro.click();
+  assert.equal(await filtro.getAttribute('aria-pressed'),'false');
+  assert.equal(await zerada.count(),2);
+  assert.deepEqual(await totais(),horizontal);
+  await todas.click();
+  await page.evaluate(()=>selecionarAno(2026));
+}
 try{
  for(const mobile of [false,true]){
   const srv=criarServidor(),reg=srv.registros.find(r=>r.label==='Set/2026');
+  for(const r of srv.registros)r.cells.push({code:'2.5.5',name:'Seguro fictício',level:3,parent:'2.5',value:0});
   srv.cfg.demonstrativosCompetencia.meses.Ago_2026.valores.cmv=1234.56;
   const evento=reg.eventos.find(e=>e.natureza==='saida');
   reg.retrabalhoCobertura={completa:false,fonte:'fixture sintética'};
@@ -140,6 +181,7 @@ try{
   await jan.click();assert.match(await page.locator('#detailContent').innerText(),/Jan\/2026/);
   await page.locator('#detailClose').click();await page.waitForTimeout(120);
   await verificarExpansao(page,mobile);
+  await verificarZeradas(page);
   await page.evaluate(()=>selecionarPeriodo('Ago/2026'));
   await page.locator('[data-a-base="competencia"]').click();
   await page.locator('[data-a-dre-modo="vertical"]').click();

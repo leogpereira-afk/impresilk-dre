@@ -351,10 +351,11 @@ body:is(.dark,[data-theme=dark]) .av-desce{color:#ffc077}
 }
 
 /* A conta detalha o grupo. Subtotais não são novas contas. */
-.av-controles,.av-controles .av-todas,.a-app .av-controles label{display:flex;align-items:center;gap:9px}
+.av-controles,.av-controles .a-button,.a-app .av-controles label{display:flex;align-items:center;gap:9px}
 .av-controles{flex-wrap:wrap;margin:0 0 12px}
-.av-controles .av-todas{color:var(--a-link);font-size:13px;font-weight:650;border-color:var(--vig-orla);padding:7px 13px}
-.av-controles .av-todas:hover{background:var(--a-soft)}
+.av-controles .a-button{color:var(--a-link);font-size:13px;font-weight:650;border-color:var(--vig-orla);padding:7px 13px;justify-content:center}
+.av-controles .a-button:hover{background:var(--a-soft)}
+.av-controles .av-zeradas[aria-pressed=true]{color:white;background:var(--a-indigo);border-color:var(--a-indigo)}
 .av-contagem{font-size:12px;color:var(--a-muted)}
 .a-app .av-controles label{flex-direction:row;margin-left:auto;font-weight:550;color:var(--vig-terciaria)}
 .av-controles select{width:auto;min-height:40px;padding-right:26px;font-size:13px}
@@ -395,8 +396,8 @@ body:is(.dark,[data-theme=dark]) :is(.av-matriz,.av-periodo){--av-soma:#143934;-
  .av-controles{gap:8px}
  .a-app .av-controles label{margin:0;width:100%;justify-content:space-between;gap:6px}
  .a-app .av-controles select{min-width:0;width:auto;max-width:58%;padding:8px 16px 8px 8px;font-size:12px}
- .av-controles .av-todas{min-height:44px;padding:7px 9px;font-size:12px}
- .av-contagem{font-size:11px}
+ .av-controles .a-button{min-height:44px;padding:7px;gap:5px;font-size:12px}
+ .av-contagem{font-size:11px;width:100%}
  .a-app .av-periodo th:first-child{min-width:0;max-width:none}
  .a-app .av-matriz th:first-child{min-width:clamp(103px,32vw,145px);width:32vw;max-width:145px}
  .av-matriz .av-titulo{gap:3px}
