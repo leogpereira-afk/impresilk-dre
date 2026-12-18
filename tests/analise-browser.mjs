@@ -16,6 +16,67 @@ const {lancar,contexto,estabilizar}=await import('./visual/base.mjs');
 const browser=await lancar(),report={ficticio:true,redeExternaBloqueada:true,resultados:[],erros:[]};
 async function navegar(page,view){const b=page.locator(`#viewTabs [data-view="${view}"]`);if(!await b.isVisible())await page.locator('#menuToggle').click();await b.click();await estabilizar(page);assert.equal(await page.evaluate(()=>state.view),view);}
 async function baixar(page,tipo,nome){const pending=page.waitForEvent('download');await page.locator(`[data-a-export="${tipo}"]`).click();const dl=await pending,target=path.join(OUT,nome+'.'+tipo);await dl.saveAs(target);const data=await fs.readFile(target);assert.ok(data.length>100);if(tipo==='pdf')assert.equal(data.subarray(0,4).toString(),'%PDF');return data;}
+async function verificarExpansao(page,mobile){
+  const todas=page.locator('#pageContent [data-a-todas]');
+  const grupo=page.locator('.a-anual [data-a-grupo="deducoes"]');
+  const internas=page.locator('tr.av-interna:visible');
+  const das=tabela=>page.locator(tabela+' tr.av-interna[data-grupo="deducoes"]').filter({hasText:'DAS Impresilk'});
+  const jan=das('.a-anual').locator('td').first(),fev=das('.a-anual').locator('td').nth(1);
+  const arquivo=modo=>(mobile?'mobile':'desktop')+'-internas-'+modo;
+  const resultado=page.locator('.a-anual [data-a-mes-rubrica="Jan/2026|resultado"]');
+  const aba=modo=>page.locator('[data-a-dre-modo="'+modo+'"]').click();
+  await aba('vertical');
+  assert.equal(await todas.count(),1);
+  assert.match(await todas.innerText(),/Expandir tudo/i);
+  assert.equal(await internas.count(),0);
+  const total=await resultado.innerText();
+  await grupo.click();
+  assert.equal(await grupo.getAttribute('aria-expanded'),'true');
+  assert.equal(await das('.a-anual').count(),1);
+  assert.equal(await das('.av-periodo').count(),1);
+  assert.equal(await page.locator('tr.av-interna[data-grupo="vendas"]:visible').count(),0);
+  // Base fictícia de janeiro de 2026. O DAS de 5.400 representa 5% da receita de 108.000.
+  assert.match(await das('.a-anual').innerText(),/2\.4\.1\.2/);
+  assert.match(await jan.innerText(),/5\.400,00/);
+  assert.match(await jan.innerText(),/5,0%/);
+  const csv=(await baixar(page,'csv',arquivo('vertical'))).toString();
+  assert.match(csv,/DAS Impresilk/);
+  assert.doesNotMatch(csv,/Lona front fictícia/);
+  await das('.av-periodo').locator('[data-a-interna]').first().click();
+  assert.match(await page.locator('#detailDialog').innerText(),/DAS Impresilk/);
+  await page.locator('#detailClose').click();await page.locator('#detailDialog').waitFor({state:'hidden'});
+  await grupo.click();
+  assert.equal(await internas.count(),0);
+  await todas.click();
+  assert.match(await todas.innerText(),/Recolher tudo/i);
+  assert.match(await page.locator('.a-anual').innerText(),/Lona front fictícia/);
+  assert.equal(await resultado.innerText(),total);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  await aba('horizontal');
+  assert.match(await todas.innerText(),/Recolher tudo/i);
+  assert.equal(await das('.a-anual').count(),1);
+  assert.equal(await page.inputValue('#avReferenciaMatriz'),'ano');
+  // Fevereiro de 2026 (5.600) frente a fevereiro de 2025 (5.000), depois janeiro de 2026 (5.400).
+  assert.match(await fev.innerText(),/5\.600,00/);
+  assert.match(await fev.innerText(),/12,0%/);
+  await page.selectOption('#avReferenciaMatriz','mes');
+  assert.match(await fev.innerText(),/3,7%/);
+  await fev.locator('[data-a-interna]').click();
+  assert.match(await page.locator('#detailDialog').innerText(),/Jan\/2026.*3,7%/);
+  await page.locator('#detailClose').click();
+  await page.locator('#detailDialog').waitFor({state:'hidden'});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  const mensal=(await baixar(page,'csv',arquivo('horizontal'))).toString();
+  const imposto=mensal.split(/\r?\n/).filter(l=>l.startsWith('"Fev/2026"')&&l.includes('DAS Impresilk'));
+  assert.equal(imposto.length,1);
+  assert.match(imposto[0],/Jan\/2026/);
+  assert.match(imposto[0],/3,7%/);
+  await page.selectOption('#avReferenciaMatriz','ano');
+  await todas.click();
+  assert.equal(await internas.count(),0);
+  assert.match(await todas.innerText(),/Expandir tudo/i);
+  assert.doesNotMatch(await page.evaluate(()=>JSON.stringify(ImpresilkAnalise.exportRows())),/DAS Impresilk/);
+}
 try{
  for(const mobile of [false,true]){
   const srv=criarServidor(),reg=srv.registros.find(r=>r.label==='Set/2026');
@@ -78,13 +139,19 @@ try{
   assert.match(await page.locator('.a-anual [data-a-mes-rubrica="Set/2026|vendas"]').innerText(),/Parcial/);
   await jan.click();assert.match(await page.locator('#detailContent').innerText(),/Jan\/2026/);
   await page.locator('#detailClose').click();await page.waitForTimeout(120);
+  await verificarExpansao(page,mobile);
   await page.evaluate(()=>selecionarPeriodo('Ago/2026'));
   await page.locator('[data-a-base="competencia"]').click();
   await page.locator('[data-a-dre-modo="vertical"]').click();
   assert.match(await page.locator('.av-cmv summary').innerText(),/1\.234,56/);
+  const custos=page.locator('.av-periodo [data-a-grupo="custos"]');
+  await custos.click();
+  assert.equal(await page.locator('.av-periodo tr.av-interna[data-grupo="custos"] [data-a-rubrica="cmv"]').count(),1);
   await page.locator('[data-a-rubrica="cmv"]').first().click();
   assert.match(await page.locator('#detailContent').innerText(),/1\.234,56/);
   await page.locator('#detailClose').click();await page.waitForTimeout(120);
+  await custos.click();
+  assert.equal(await page.locator('.av-periodo tr.av-interna:visible').count(),0);
   await page.locator('.av-cmv summary').first().click();
   await page.locator('#pageContent [data-a-cmv="Ago/2026"]').click();
   assert.equal(await page.locator('#competenciaForm [name="cmv"]').inputValue(),'1.234,56');

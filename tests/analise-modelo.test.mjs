@@ -98,3 +98,72 @@ test('percentuais assinados do CSV mantêm o sinal sem liberar expressões arbit
   const s=ambiente().csv([['-1,5%','+2,6 p.p.','-1,5%+1','+2,6 p.p.=1']]);
   assert.equal(s,'\ufeff"-1,5%";"+2,6 p.p.";"\'-1,5%+1";"\'+2,6 p.p.=1"');
 });
+test('linhas internas de caixa fecham em centavos no mês e no acumulado sem repetir subtotais',()=>{
+  const M=ambiente(),regs=registros(),ano=M.MESES.slice(0,9).map(m=>m+'/2026');
+  for(const labels of [ano,[ano[0]],[ano.at(-1)]]){
+    const f=M.fotografia(regs,{},labels.at(-1),'caixa',labels),antes=JSON.stringify(f);
+    const contas=M.internas(f);
+    assert.deepEqual(Object.keys(contas),['vendas','deducoes','variaveis','fixas','receitasFinanceiras','despesasFinanceiras']);
+    for(const [chave,linhas] of Object.entries(contas)){
+      assert.equal(M.soma(linhas.map(r=>r.valor)),f.valores[chave],chave);
+      assert.equal(new Set(linhas.map(r=>r.id)).size,linhas.length);
+    }
+    assert.ok(contas.variaveis.some(r=>r.code==='2.1.12'));
+    assert.ok(!contas.fixas.some(r=>r.code==='2.1.12'));
+    assert.ok(!contas.deducoes.some(r=>r.code==='2.4.1.1'));
+    assert.equal(JSON.stringify(f),antes);
+  }
+});
+test('linhas internas conservam só o resíduo da conta mãe, o estorno e o zero explícito das folhas',()=>{
+  const M=ambiente(),reg=registros().find(r=>r.label==='Ago/2026');
+  reg.cells=[
+    ['1','Entradas',0],['1.1','Vendas',0],['1.1.1','À vista',0],
+    ['2','Saídas',120.31],['2.12','Materiais',120.31],['2.12.10','Outra chapa',40],
+    ['2.12.2','Tinta',-5.21],['2.12.3','Lona',0],['2.12.4','Vinil',null],['2.12.11','Marketing',20]
+  ].map(([code,name,value])=>({code,name,value}));
+  const f=M.fotografia([reg],{},reg.label),g=M.internas(f);
+  assert.deepEqual(Array.from(g.vendas,r=>[r.code,r.valor]),[['1.1.1',0]]);
+  assert.deepEqual(Array.from(g.variaveis,r=>[r.code,r.valor,r.residuo]),[
+    ['2.12',65.52,true],['2.12.2',-5.21,false],['2.12.3',0,false],['2.12.10',40,false]
+  ]);
+  assert.deepEqual(Array.from(g.fixas,r=>[r.code,r.valor]),[['2.12.11',20]]);
+  assert.equal(M.soma(g.variaveis.map(r=>r.valor)),f.valores.variaveis);
+});
+test('mesmo código com outra identidade não produz uma comparação falsa nem inventa meses sem registro',()=>{
+  const M=ambiente(),labels=['Jan/2026','Fev/2026'],regs=registros().filter(r=>labels.includes(r.label));
+  const conta=(m,code)=>regs.find(r=>r.label===m).cells.find(c=>c.code===code);
+  conta(labels[0],'2.12.2').name='Tinta | acrílica';
+  conta(labels[1],'2.12.2').name='Chapa';
+  conta(labels[0],'2.12.1').name='  LONAS  E  VINIS ';
+  conta(labels[1],'2.12.1').name='Lonas e vinis';
+  const acumulado=()=>M.internas(M.fotografia(regs,{},labels[1],'caixa',labels));
+  const g=acumulado(),distintas=g.variaveis.filter(r=>r.code==='2.12.2');
+  assert.equal(distintas.length,2);
+  assert.notEqual(distintas[0].id,distintas[1].id);
+  assert.ok(distintas.every(r=>r.incompleto&&!r.id.includes('|')));
+  assert.ok(g.variaveis.some(r=>r.code==='2.12.1'&&!r.incompleto));
+  const falta=M.internas(M.fotografia([regs[0]],{},labels[1],'caixa',labels));
+  assert.ok(falta.vendas.length&&falta.vendas.every(r=>r.valor===null&&r.incompleto));
+  regs[1].company='Outra empresa';
+  assert.ok(Object.values(acumulado()).every(r=>!r.length));
+});
+test('competência abre receitas e deduções informadas e separa CMV somente quando conhecido',()=>{
+  const M=ambiente(),regs=registros(),cfg=configuracao(regs),v=cfg.demonstrativosCompetencia.meses.Jan_2026.valores;
+  const foto=()=>M.fotografia(regs,cfg,'Jan/2026','competencia');
+  const sem=M.internas(foto());
+  assert.deepEqual(Object.keys(sem),['vendas','deducoes','custos']);
+  assert.equal(sem.custos.length,0);
+  for(const chave of ['vendas','deducoes']){
+    assert.equal(M.soma(sem[chave].map(r=>r.valor)),foto().valores[chave]);
+    assert.ok(sem[chave].every(r=>!r.code&&!r.incompleto));
+  }
+  Object.assign(v,{cmv:10.19,custos:45.38,servicos:null});
+  const com=M.internas(foto());
+  assert.ok(com.vendas.some(r=>r.id==='servicos'&&r.valor===null&&r.incompleto));
+  assert.deepEqual(Array.from(com.custos,r=>[r.id,r.valor]),[['cmv',10.19],['demaisCustos',35.19]]);
+  assert.equal(M.soma(com.custos.map(r=>r.valor)),v.custos);
+  Object.assign(v,{cmv:0,custos:null});
+  assert.deepEqual(Array.from(M.internas(foto()).custos,r=>r.valor),[0,null]);
+  const ausente=M.internas(M.fotografia(regs,{},'Jan/2026','competencia'));
+  assert.ok(Object.values(ausente).every(r=>!r.length));
+});

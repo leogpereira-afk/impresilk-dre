@@ -62,6 +62,65 @@ var DREAnalise = (() => {
     }
     return [...rows.values()].map(r=>({...r,valor:r.valor/100})).sort((a,b)=>Math.abs(b.valor)-Math.abs(a.valor));
   }
+  // Somente rubricas de origem. Subtotais usam as mesmas contas e não criam novas parcelas.
+  const gruposCaixa=['vendas','deducoes','variaveis','fixas','receitasFinanceiras','despesasFinanceiras'];
+  const grupoDaLinha=new Map(gruposCaixa.flatMap(g=>partes(g).map(([k])=>[k,g])));
+  const ordemConta=new Intl.Collator('pt-BR',{numeric:true});
+  function internas(f){
+    if(f.base==='competencia')return internasCompetencia(f);
+    const grupos=Object.fromEntries(gruposCaixa.map(k=>[k,new Map()]));
+    for(const mes of f.itens){
+      if(!f.mesmoEscopo||!mes.apuracao)continue;
+      function registrar(linha,{code,name,valor,residuo}){
+        const grupo=grupoDaLinha.get(linha);
+        if(!grupo)return;
+        // O ERP reutiliza códigos para outras contas. Não comparar só pelo número.
+        const id=code+':'+encodeURIComponent(normal(name).trim().replace(/\s+/g,' '));
+        const mapa=grupos[grupo],r=mapa.get(id)||{id,code,name,centavos:0,meses:0,residuo:false};
+        r.centavos+=Math.round(valor*100);
+        r.meses++;
+        r.residuo ||= !!residuo;
+        mapa.set(id,r);
+      }
+      for(const [linha,contas] of Object.entries(mes.apuracao.composicao)){
+        for(const conta of contas)registrar(linha,conta);
+      }
+      // A composição já desconta as filhas e omite zeros. Recuperar apenas zeros
+      // explícitos de contas finais, nunca preencher uma ausência como movimento zero.
+      const cells=mes.reg.cells.filter(c=>numero(c.value)!==null&&/^\d+(\.\d+)+$/.test(c.code));
+      if(!cells.some(c=>c.value===0))continue;
+      const nomes=new Map(cells.map(c=>[c.code,c.name])),pais=new Set();
+      for(const {code} of cells){
+        for(let i=code.lastIndexOf('.');i>0;i=code.lastIndexOf('.',i-1))pais.add(code.slice(0,i));
+      }
+      for(const c of cells){
+        if(c.value!==0||pais.has(c.code))continue;
+        const {linha}=DRESimples.classificar(c.code,k=>nomes.get(k));
+        registrar(linha,{code:c.code,name:c.name||c.code,valor:0});
+      }
+    }
+    return Object.fromEntries(gruposCaixa.map(k=>{
+      const linhas=[...grupos[k].values()].map(({centavos,meses,...conta})=>({
+        ...conta,valor:f.valores[k]==null?null:centavos/100,incompleto:meses!==f.itens.length
+      }));
+      return [k,linhas.sort((a,b)=>ordemConta.compare(a.code,b.code)||ordemConta.compare(a.name,b.name))];
+    }));
+  }
+  function internasCompetencia(f){
+    const grupos={vendas:[],deducoes:[],custos:[]};
+    if(!f.mesmoEscopo||!f.cobertura)return grupos;
+    const parcela=(id,valor,name=DREModelo.campos.find(c=>c.id===id).nome)=>({
+      id,code:'',name,valor,residuo:false,incompleto:valor==null
+    });
+    const rubrica=id=>parcela(id,soma(f.itens.map(i=>i.comp?.valores?.[id])));
+    grupos.vendas=['produtos','servicos','outrasVendas'].map(rubrica);
+    grupos.deducoes=['devolucoes','descontos','tributosVendas'].map(rubrica);
+    const {cmv,custos}=f.valores;
+    if(cmv!=null){
+      grupos.custos=[parcela('cmv',cmv),parcela('demaisCustos',soma([custos,-cmv]),'Demais custos das vendas')];
+    }
+    return grupos;
+  }
   // Reconciliação somente de leitura. Reutiliza as classificações e os sinais da apuração.
   function ponteCaixa(f){
     if(f.base!=='caixa'||!f.mesmoEscopo||f.cobertura!==f.esperados)return null;
@@ -145,5 +204,5 @@ var DREAnalise = (() => {
   }
   const csvCell=v=>{if(typeof v==='number')return Number.isFinite(v)?'"'+v.toFixed(2).replace('.',',')+'"':'""';let s=String(v??'');if(/^\s*[=+@-]/.test(s)&&!/^[-+]?(?:\d+|\d{1,3}(?:\.\d{3})+),\d+(?:%| p\.p\.)$/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
   const csv=rows=>'\ufeff'+rows.map(r=>r.map(csvCell).join(';')).join('\r\n');
-  return {MESES,numero,soma,participacao,analisar,normal,deslocar,fotografia,composicao,ponteCaixa,comparar,compararConta,historico,movimentos,categoria,retrabalhos,csv};
+  return {MESES,numero,soma,participacao,analisar,normal,deslocar,fotografia,composicao,internas,ponteCaixa,comparar,compararConta,historico,movimentos,categoria,retrabalhos,csv};
 })();
