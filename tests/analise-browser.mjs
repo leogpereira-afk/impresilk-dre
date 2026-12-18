@@ -29,6 +29,17 @@ try{
   const metricas=await page.locator('.a-metrica>strong').allTextContents();assert.equal(metricas.length,4);assert.match(await page.locator('.a-contexto').innerText(),/Parcial até 21\/09/);
   assert.ok(await page.evaluate(()=>[...document.querySelectorAll('.a-metrica>strong')].every(el=>el.scrollWidth<=el.clientWidth+1)),'valores sem quebra ou corte');
   await page.screenshot({path:path.join(OUT,`${mobile?'mobile':'desktop'}-visao-geral.png`),fullPage:true});
+  assert.equal(await page.locator('#viewTabs .vig-ico').count(),6);
+  assert.equal(await page.locator('.a-dupla h2 .vig-ico').count(),2);
+  assert.doesNotMatch(await page.locator('.a-dupla').innerText(),/<svg|undefined|NaN/);
+  assert.equal(await page.locator('#aCompararPeriodo option[value="Set/2026"]').count(),0);
+  await page.selectOption('#aCompararPeriodo','Jul/2026');
+  assert.match(page.url(),/comparar=Jul%2F2026/);
+  assert.equal(await page.locator('.a-kpis .a-delta').count(),0);
+  await page.selectOption('#aCompararPeriodo','');
+  assert.equal(await page.locator('.vig-ref').count(),0);
+  const linhas=await page.evaluate(()=>ImpresilkAnalise.exportRows());
+  assert.equal(linhas.find(l=>l[0]==='Variação de caixa')[1],await page.evaluate(()=>ImpresilkAnalise.foto().valores.variacao));
   await page.locator('[data-a-rubrica="resultado"]').first().click();await page.locator('dialog.a-drawer[open]').waitFor();const soma=await page.evaluate(()=>{const f=ImpresilkAnalise.foto();return [f.valores.resultado,DREAnalise.composicao(f,'resultado').reduce((s,x)=>s+x.valor,0)];});assert.equal(Math.round(soma[0]*100),Math.round(soma[1]*100));
   await page.locator('#detailContent [data-a-conta]').first().click();await page.locator('[data-a-detail-tab="historico"]').click();assert.equal(await page.locator('#aTabHistorico tbody tr').count(),12);await page.locator('#detailClose').click();await page.waitForTimeout(120);
   await navegar(page,'detalhe');await page.locator('#aBuscaConta').fill('2.12');assert.ok(await page.locator('.a-contas tbody tr').count()>0);await page.locator('[data-a-favorito]').first().click();await page.screenshot({path:path.join(OUT,`${mobile?'mobile':'desktop'}-plano-contas.png`),fullPage:true});for(const tipo of ['csv','pdf'])await baixar(page,tipo,`${mobile?'mobile':'desktop'}-plano-contas`);

@@ -40,8 +40,11 @@ var DREAnalise = (() => {
       const last=rows.filter(Boolean).at(-1);
       return {...last,code,value:soma(rows.map(c=>numero(c?.value))),parent:code.includes('.')?code.slice(0,code.lastIndexOf('.')):null};
     }):[];
-    const parcial=base==='caixa'?registros.some(r=>DREFinancas.qualidade(r).parcial):presentes.some(i=>i.comp.estado!=='preenchido');
-    const fechado=presentes.length===labels.length&&presentes.length>0&&presentes.every(i=>base==='caixa'?i.reg.qualidade?.estado==='fechado':i.comp.estado==='fechado');
+    const parcial=base==='caixa'?registros.some(r=>{
+      const ate=r.qualidade?.ate||r.previaERP?.periodo?.ate,periodo=DREFinancas.periodo(r.label);
+      return DREFinancas.qualidade(r).parcial || (!!periodo && !!ate && ate<periodo.ate);
+    }):presentes.some(i=>!['preenchido','fechado'].includes(i.comp.estado));
+    const fechado=!parcial&&presentes.length===labels.length&&presentes.length>0&&presentes.every(i=>base==='caixa'?i.reg.qualidade?.estado==='fechado':i.comp.estado==='fechado');
     const coberturaValidada=presentes.length===labels.length&&presentes.length>0&&base==='caixa'&&presentes.every(i=>DREFinancas.qualidade(i.reg).comparavel);
     return {label,labels,base,itens,reg:ultimo?.reg||null,comp:ultimo?.comp||null,valores,cells,mesmoEscopo,parcial,fechado,coberturaValidada,qualidade,corte:cortes.at(-1)||null,atualizadoEm:datas.at(-1)||null,cobertura:presentes.length,esperados:labels.length};
   }
@@ -54,11 +57,27 @@ var DREAnalise = (() => {
     }
     return [...rows.values()].map(r=>({...r,valor:r.valor/100})).sort((a,b)=>Math.abs(b.valor)-Math.abs(a.valor));
   }
+  // Reconciliação somente de leitura. Reutiliza as classificações e os sinais da apuração.
+  function ponteCaixa(f){
+    if(f.base!=='caixa'||!f.mesmoEscopo||f.cobertura!==f.esperados)return null;
+    const v=f.valores;
+    const parcelas=REGRAS.variacao.slice(1).map(([id,sinal])=>({
+      id, valor:numero(v[id])===null?null:v[id]*sinal
+    }));
+    const ajuste=soma(parcelas.map(p=>p.valor));
+    const movimento=soma(f.itens.map(i=>i.apuracao?.caixa));
+    if(ajuste===null||movimento===null||numero(v.resultado)===null||numero(v.variacao)===null)return null;
+    const confere=soma([v.resultado,ajuste])===v.variacao && movimento===v.variacao &&
+      f.itens.every(i=>i.apuracao?.diferenca===0);
+    return {resultado:v.resultado,ajuste,movimento,confere,parcelas:parcelas.filter(p=>p.valor!==0)};
+  }
   function comparar(atual,anterior,key){
     const a=atual?.valores[key],b=anterior?.valores[key],s1=atual?.itens.map(i=>i.fonte).filter(Boolean),s2=anterior?.itens.map(i=>i.fonte).filter(Boolean);
     const scope=x=>atual.base==='caixa'?escopo(x):normal(x?.company).trim();
     const valido=numero(a)!==null&&numero(b)!==null&&atual.base===anterior.base&&atual.mesmoEscopo&&anterior.mesmoEscopo&&s1?.length&&s2?.length&&normal(s1[0]?.company).trim()&&normal(s2[0]?.company).trim()&&scope(s1[0])===scope(s2[0]);
-    return {disponivel:!!valido,delta:valido?soma([a,-b]):null,pct:valido&&b!==0?(a-b)/Math.abs(b)*100:null,parcial:!!(atual?.parcial||anterior?.parcial),baseZero:valido&&b===0};
+    const parcial=!!(atual?.parcial||anterior?.parcial);
+    const comparavel=!!valido&&!parcial;
+    return {disponivel:!!valido,delta:comparavel?soma([a,-b]):null,pct:comparavel&&b>0?(a-b)/b*100:null,parcial,baseZero:!!valido&&b===0};
   }
   function historico(records,code,label,quantidade=12){
     return Array.from({length:quantidade},(_,i)=>{const l=deslocar(label,i-quantidade+1),reg=records.find(r=>r.label===l);return {label:l,valor:numero(reg?.cells?.find(c=>c.code===code)?.value),parcial:reg?DREFinancas.qualidade(reg).parcial:false,nome:reg?.cells?.find(c=>c.code===code)?.name||null};});
@@ -112,5 +131,5 @@ var DREAnalise = (() => {
   }
   const csvCell=v=>{if(typeof v==='number')return Number.isFinite(v)?'"'+v.toFixed(2).replace('.',',')+'"':'""';let s=String(v??'');if(/^[\s]*[=+@-]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
   const csv=rows=>'\ufeff'+rows.map(r=>r.map(csvCell).join(';')).join('\r\n');
-  return {MESES,numero,soma,normal,deslocar,fotografia,composicao,comparar,compararConta,historico,movimentos,categoria,retrabalhos,csv};
+  return {MESES,numero,soma,normal,deslocar,fotografia,composicao,ponteCaixa,comparar,compararConta,historico,movimentos,categoria,retrabalhos,csv};
 })();

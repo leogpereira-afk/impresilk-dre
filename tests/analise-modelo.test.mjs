@@ -20,3 +20,32 @@ test('pagamentos distintos do mesmo retrabalho são somados uma vez',()=>{const 
 test('cobertura marcada com registro inválido não publica custo zero',()=>{const M=ambiente(),regs=registros(),r=regs.find(r=>r.label==='Set/2026');r.retrabalhoCobertura={completa:true};r.retrabalhos=[{id:'R',data:'2026-09-31',custoRegistrado:50}];const x=M.retrabalhos(regs,['Set/2026']);assert.equal(x.completa,false);assert.equal(x.registrado,null);});
 test('sem comprovação de cobertura, totais existentes continuam visíveis mas não validam o mês',()=>{const M=ambiente(),regs=registros(),r=regs.find(r=>r.label==='Ago/2026');delete r.qualidade.ate;r.qualidade.estado='cobertura-nao-validada';const f=M.fotografia(regs,{},'Ago/2026');assert.equal(f.coberturaValidada,false);assert.ok(f.valores.resultado!=null);});
 test('CSV de valores numéricos conserva centavos e negativos como números, sem liberar fórmula textual',()=>{const M=ambiente();assert.match(M.csv([[1234.56,-50.25,'-1+EXEC()']]),/"1234,56";"-50,25";"'-1\+EXEC\(\)"/);});
+test('a ponte soma os outros movimentos e exige valores completos em caixa',()=>{
+  const M=ambiente(),r=registros(),f=M.fotografia(r,{},'Set/2026');
+  const p=M.ponteCaixa(f);
+  assert.ok(p.confere);
+  assert.equal(M.soma([p.resultado,p.ajuste]),p.movimento);
+  assert.equal(p.movimento,f.valores.variacao);
+  assert.equal(M.soma(p.parcelas.map(x=>x.valor)),p.ajuste);
+  assert.equal(M.ponteCaixa(M.fotografia(r,{},'Set/2026','competencia')),null);
+  f.valores.variacao+=10;
+  assert.equal(M.ponteCaixa(f).confere,false);
+  r.find(x=>x.label==='Set/2026').cells=r.find(x=>x.label==='Set/2026').cells.filter(c=>c.code!=='2');
+  assert.equal(M.ponteCaixa(M.fotografia(r,{},'Set/2026')),null);
+});
+test('parcial explícito não gera delta, base negativa ou zero não gera percentual',()=>{
+  const M=ambiente(),r=registros(),mes=r.find(x=>x.label==='Ago/2026');
+  mes.origem='planilha';mes.qualidade={...mes.qualidade,ate:'2026-08-09',estado:'fechado'};
+  const f=M.fotografia(r,{},'Ago/2026'),p=M.fotografia(r,{},'Jul/2026');
+  assert.equal(f.parcial,true);
+  assert.equal(f.fechado,false);
+  assert.equal(M.comparar(f,p,'vendas').delta,null);
+  assert.equal(M.comparar(f,p,'vendas').pct,null);
+  f.parcial=p.parcial=false;
+  f.valores.resultado=35;
+  for(const b of [-100,0,100]){
+    p.valores.resultado=b;
+    const c=M.comparar(f,p,'resultado');
+    assert.equal(c.delta,35-b);assert.equal(c.pct,b===100?-65:null);
+  }
+});

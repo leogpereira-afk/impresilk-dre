@@ -505,7 +505,7 @@ async function lerNuvem(manual=false){
 const ANO_TELAS=['inicio','cfo','dre','caixa','resultado','custos','detalhe','conferencia','dfc','balanco','precos','parametros','indicadores'];
 const ANO_TELAS_COMPARAM=ANO_TELAS.filter(v=>v!=='conferencia'&&v!=='parametros');
 const anoAtivo=()=>!!state.anoTodo;
-const anoCompetencia=()=>state.view==='dre'&&typeof dreUI!=='undefined'&&dreUI.base==='competencia';
+const anoCompetencia=()=>['dre','inicio'].includes(state.view)&&typeof dreUI!=='undefined'&&dreUI.base==='competencia';
 // Uma pergunta só para "estou no Ano?": Ano ligado, tela com o chip e fora da competência.
 const telaNoAno=()=>anoAtivo()&&ANO_TELAS.includes(state.view)&&!anoCompetencia();
 function hojeRotulo(){const d=typeof dfcHoje==='function'?dfcHoje():'';return /^\d{4}-\d{2}/.test(d)?PT_MON[Number(d.slice(5,7))-1]+'/'+d.slice(0,4):mesHoje();}
@@ -668,10 +668,11 @@ function acoesDashboard(reg){
 function periodoOptions(){
  // Anos pelos dados e pelo relógio do app (hojeRotulo/anoDeHoje): o ano novo aparece sozinho na virada.
  const labels=[...new Set([...state.records.map(r=>r.label),...Object.values(state.cfg.demonstrativosCompetencia?.meses||{}).map(r=>r.label),state.periodo,hojeRotulo()])].filter(l=>F.periodo(l)).sort((a,b)=>monthSortKey(b)-monthSortKey(a));
- const disponiveis=new Set([...state.records.map(r=>r.label),...Object.values(state.cfg.demonstrativosCompetencia?.meses||{}).map(r=>r.label)]);
+ const disponiveis=new Set(state.records.map(r=>r.label));
+ if(!['inicio','dre'].includes(state.view)) for(const r of Object.values(state.cfg.demonstrativosCompetencia?.meses||{}))disponiveis.add(r.label);
  const hojeAno=anoDeHoje(),year=Number(state.periodo.split('/')[1]),years=labels.map(l=>Number(l.split('/')[1])),min=Math.min(...years,hojeAno-1),max=Math.max(...years,hojeAno);
  $$('yearSelect').innerHTML=Array.from({length:max-min+1},(_,i)=>max-i).map(y=>`<option ${year===y?'selected':''}>${y}</option>`).join('');
- const comp=state.view==='dre'&&dreUI.base==='competencia',temAno=ANO_TELAS.includes(state.view)&&!comp,ano=temAno&&anoAtivo();
+ const comp=anoCompetencia(),temAno=ANO_TELAS.includes(state.view)&&!comp,ano=temAno&&anoAtivo();
  // O foco fica no botão que estava com ele (a barra é redesenhada a cada render).
  const focoAntes=typeof document.activeElement!=='undefined'?document.activeElement:null,focoSel=focoAntes?.closest?.('#anoChip')?'#anoChip [data-ano]':focoAntes?.closest?.('#monthChips')&&focoAntes.dataset?.period?`#monthChips [data-period="${focoAntes.dataset.period}"]`:'';
  $$('monthChips').innerHTML=PT_MON.map(m=>{const l=m+'/'+year,has=comp?!!state.cfg.demonstrativosCompetencia?.meses?.[safeId(l)]:disponiveis.has(l);return `<button type="button" data-period="${l}" aria-label="${l}" aria-pressed="${!ano&&state.periodo===l}" class="${has?'has-data':'no-data'}${comp&&has?' apurado':''}" title="${l} · ${has?(comp?'Apuração cadastrada':'Dados disponíveis'):(comp?'Sem apuração':'Sem base registrada')}">${m}</button>`;}).join('');
@@ -716,7 +717,7 @@ function paginasDoApp(){
 let telaAnterior='';
 // Foco no conteúdo: o render troca o HTML da tela inteira; o controle que estava com o foco (aba,
 // mês, conta, chip) volta a tê-lo depois, para o teclado não cair no body.
-const FOCO_ATRIBUTOS=['data-plano-tab','data-plano-select','data-plano-juntas','data-dre-base','data-dre-visao','data-period','data-cost','data-cfo-rubrica','data-account','data-dre-ir','data-dfc-ir'];
+const FOCO_ATRIBUTOS=['data-a-base','data-a-rubrica','data-a-conta','data-a-dre-modo','data-plano-tab','data-plano-select','data-plano-juntas','data-dre-base','data-dre-visao','data-period','data-cost','data-cfo-rubrica','data-account','data-dre-ir','data-dfc-ir'];
 function seletorFocoConteudo(){if(typeof document==='undefined')return '';const f=document.activeElement,c=$$('pageContent');if(!f||!c||typeof c.contains!=='function'||!c.contains(f)||typeof CSS==='undefined'||typeof CSS.escape!=='function')return '';for(const a of FOCO_ATRIBUTOS)if(f.hasAttribute?.(a))return `#pageContent [${a}="${CSS.escape(f.getAttribute(a))}"]`;return f.id?'#'+CSS.escape(f.id):'';}
 function render(){
   if(!state.D)return;
