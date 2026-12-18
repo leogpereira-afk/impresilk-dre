@@ -327,7 +327,19 @@
     return cacheInternas.get(f);
   }
   const internaDe=(f,k,id)=>f?contasInternas(f)[k]?.get(id):null;
+  // A numeração organiza as seções da DRE. As contas mantêm o código do plano.
+  // Numerar antes de filtrar mantém cada seção no mesmo lugar, mesmo sem saldo.
+  function principaisDRE(rows){
+    const titulos={deducoes:'Deduções da receita',receitaLiquida:'Receita operacional líquida'};
+    return rows.filter(([k])=>k!=='cmv').map(([k,t,sinal],i)=>{
+      const operador=subtotal(k)?'=':sinal<0?'−':'+';
+      const nome=titulos[k]||t;
+      return {k,t,codigo:(i+1)+'.0',descricao:'('+operador+') '+nome.toLocaleUpperCase('pt-BR')};
+    });
+  }
+  const cabecalhoPlano='<span class="av-colunas" title="Os números das seções organizam a DRE. As subcontas usam os códigos do Plano de Contas."><span>Cód.</span> <span>Descrição</span></span>';
   function prepararAnalise(f,p,rows,modo){
+    const principais=principaisDRE(rows);
     const anterior=modo==='horizontal'&&expansao.mensal;
     const meses=telaNoAno()?mesesDoAno(f):[];
     const pares=meses.map((m,i)=>[m,anterior?(meses[i-1]||fotoMes(M.deslocar(m.label,-1))):
@@ -350,8 +362,8 @@
     function montar(fotos){
       const dados=fotos.filter(Boolean).map(contasInternas);
       const linhas=[];
-      for(const [k,t] of rows){
-        if(k==='cmv')continue; // Na análise, o CMV fica dentro do custo total das vendas.
+      for(const principal of principais){
+        const {k}=principal;
         const itens=new Map();
         for(const d of dados)for(const [id,item] of d[k]||[]){
           if(!itens.has(id))itens.set(id,item);
@@ -361,7 +373,7 @@
           if(!itens.size&&!subtotal(k)&&zerada(k))continue;
         }
         if(itens.size)grupos.add(k);
-        linhas.push({k,t,quantidade:itens.size});
+        linhas.push({...principal,quantidade:itens.size});
         if(!expansao.abertos.has(k))continue;
         const ordenados=[...itens.values()].sort((a,b)=>a.code.localeCompare(b.code,'pt-BR',{numeric:true}));
         for(const item of ordenados)linhas.push({k,t:item.name,item});
@@ -417,12 +429,12 @@
     }
     return true;
   }
-  function nomeInterna({k,t,item,quantidade},f){
+  function nomeInterna({k,t,item,quantidade,codigo,descricao},f){
     if(!item){
       const aberta=expansao.abertos.has(k);
       const toggle=quantidade?`<button type="button" class="av-grupo" data-a-grupo="${k}" aria-expanded="${aberta}" aria-label="${aberta?'Recolher':'Expandir'} ${esc(t)}">
         <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button>`:'';
-      return `<div class="av-titulo">${toggle}${botaoRubrica(k,t)}</div>`;
+      return `<div class="av-titulo"><span class="av-secao" title="Seção da DRE">${codigo}</span> ${botaoRubrica(k,descricao)}${toggle}</div>`;
     }
     const nome=`<span class="av-nome">${item.code?`<span class="av-codigo">${esc(item.code)}</span>`:''}<span>${esc(t)}${item.residuo?'<small>Parcela própria</small>':''}</span></span>`;
     if(item.id==='cmv')return botaoRubrica('cmv',t);
@@ -432,8 +444,8 @@
   function atributosInterna(k,item,l=''){
     return `data-a-interna="${esc(item.code)}" data-a-chave="${k}" data-a-id="${esc(item.id)}" data-a-mes="${esc(l)}"`;
   }
-  function classeLinha({k,item,quantidade}){
-    return item?`class="av-interna" data-grupo="${k}"`:`class="${subtotal(k)?'av-subtotal':quantidade?'av-pai':''}"`;
+  function classeLinha({k,item}){
+    return item?`class="av-interna" data-grupo="${k}"`:`class="av-principal ${subtotal(k)?'av-subtotal':'av-pai'}" data-rubrica="${k}"`;
   }
   function leituraDRE(f,p,k,item){
     let a,incompleto=false,refIncompleta=false;
@@ -467,7 +479,7 @@
     }
     const lista=d?.matriz||rows.map(([k,t])=>({k,t}));
     return painel(tituloMatriz,`<div class="a-table-scroll av-scroll" tabindex="0" role="region" aria-label="${tituloMatriz}"><table class="a-table a-anual av-tabela ${anual?'':'av-matriz'}">
-      <caption>${esc(anoDe(f))} · ${esc(legenda)}</caption><thead><tr><th scope="col">${anual?'Rubrica':'Cód. / Descrição'}</th>
+      <caption>${esc(anoDe(f))} · ${esc(legenda)}</caption><thead><tr><th scope="col">${anual?'Rubrica':cabecalhoPlano}</th>
       ${pares.map(([m,r])=>{
         const mes=esc(m.label.split('/')[0])+(m.parcial||ah&&r.parcial?' *':'');
         return `<th scope="col">${anual?mes:`<span class="av-par"><span>${mes}</span><span>${av?'%':'Var. % vs '+esc(d.anterior?r.label.split('/')[0]:anoDe(r))}</span></span>`}</th>`;
@@ -496,7 +508,7 @@
     return painel(vertical?'Peso na receita bruta':'Variação entre períodos',`<p class="a-muted av-info">${esc(info)}</p>
       ${aviso?`<p class="a-badge a-parcial">${esc(aviso)}</p>`:''}
       <div class="a-table-scroll av-scroll" tabindex="0" role="region" aria-label="${modos[modo]}"><table class="a-table av-tabela av-periodo ${vertical?'av-vertical':'av-horizontal'}">
-      <thead><tr><th scope="col">Cód. / Descrição</th>${colunas.map(c=>`<th scope="col">${esc(c)}</th>`).join('')}</tr></thead>
+      <thead><tr><th scope="col">${cabecalhoPlano}</th>${colunas.map(c=>`<th scope="col">${esc(c)}</th>`).join('')}</tr></thead>
       <tbody>${corpo}</tbody></table></div>
       ${corpo.includes(' †')?'<p class="a-muted">† Subtotal dos meses com registro na conta. A variação fica em aberto quando a cobertura é incompleta.</p>':''}`,'',modo);
   }
@@ -616,9 +628,9 @@
       const cab=['Período','Rubrica','Valor','% receita bruta',...(p?['Referência','Valor anterior','% receita anterior',...(modo==='vertical'?['Diferença (p.p.)']:['Variação R$','Variação %'])]:[])];
       const periodo=m=>titulo(m)+(m.parcial?' *':'');
       return [...meta,['* Parcial. Percentuais sobre a receita bruta do próprio período.'],[],cab,
-        ...pares.flatMap(([m,r,lista])=>lista.map(({k,t,item})=>{
+        ...pares.flatMap(([m,r,lista])=>lista.map(({k,t,item,codigo,descricao})=>{
           const a=leituraDRE(m,r,k,item);
-          const nome=item?'    '+(item.code?item.code+' · ':'')+t+(item.residuo?' (parcela própria)':''):t;
+          const nome=item?'    '+(item.code?item.code+' · ':'')+t+(item.residuo?' (parcela própria)':''):codigo+' '+descricao;
           return [periodo(m)+(a.incompleto&&a.valor!=null?' †':''),nome,a.valor,pct(a.vertical),...(r?[periodo(r)+(a.refIncompleta&&a.referencia!=null?' †':''),a.referencia,pct(a.verticalAnterior),
             ...(modo==='vertical'?[pp(a.pontos)]:[a.delta,pct(a.horizontal)])]:[])];
         }))];
@@ -642,12 +654,19 @@
     }
     const doc=new JsPDF({orientation:table[0].length>6?'landscape':'portrait'}),grupos=anual?[1,7].map(inicio=>table.map(r=>[r[0],...r.slice(inicio,inicio+6)])):[table];
     const format=v=>pdfTexto(typeof v==='number'?br(v):v==null?'—':v);
+    const analise=state.view==='dre'&&['vertical','horizontal'].includes(ui.modoDRE);
+    const secoes=new Map(analise?principaisDRE(linhas(foto())).map(l=>[l.codigo+' '+l.descricao,subtotal(l.k)]):[]);
     for(const [indice,g]of grupos.entries()){
       if(indice)doc.addPage();doc.setFontSize(17);doc.setTextColor(56,64,232);doc.text('Impresilk | Financeiro',14,18);
       doc.setFontSize(9);doc.setTextColor(60);let y=27;
       for(const r of rows.slice(0,corte)){const ls=doc.splitTextToSize(pdfTexto(r.join(' · ')),doc.internal.pageSize.getWidth()-28);doc.text(ls,14,y);y+=ls.length*4.5;}
       if(anual){doc.text(pdfTexto((indice?'Julho a dezembro':'Janeiro a junho')+' · valores e % da receita bruta mensal'),14,y+2);y+=7;}
-      doc.autoTable({startY:y+5,head:[g[0].map(format)],body:g.slice(1).map(r=>r.map(format)),styles:{fontSize:g[0].length>10?7:8,cellPadding:anual?1.25:2,overflow:'linebreak'},columnStyles:anual?{0:{cellWidth:56}}:{},headStyles:{fillColor:[56,64,232]},margin:{left:14,right:14,bottom:18},rowPageBreak:'avoid',didParseCell:d=>{if(d.section==='body'&&(anual&&d.column.index>0||typeof g[d.row.index+1]?.[d.column.index]==='number'||String(d.cell.raw).endsWith('%')))d.cell.styles.halign='right';},didDrawPage:()=>{doc.setFontSize(8);doc.setTextColor(90);doc.text(pdfTexto('Uso gerencial · '+titulo(foto())+' · '+status(foto())+' · página '+doc.getCurrentPageInfo().pageNumber),14,doc.internal.pageSize.getHeight()-9);}});
+      doc.autoTable({startY:y+5,head:[g[0].map(format)],body:g.slice(1).map(r=>r.map(format)),styles:{fontSize:g[0].length>10?7:8,cellPadding:anual?1.25:2,overflow:'linebreak'},columnStyles:anual?{0:{cellWidth:56}}:{},headStyles:{fillColor:[56,64,232]},margin:{left:14,right:14,bottom:18},rowPageBreak:'avoid',didParseCell:d=>{
+        if(d.section!=='body')return;
+        const linha=g[d.row.index+1],soma=secoes.get(linha[1]);
+        if(anual&&d.column.index>0||typeof linha[d.column.index]==='number'||String(d.cell.raw).endsWith('%'))d.cell.styles.halign='right';
+        if(soma!==undefined)Object.assign(d.cell.styles,{fontStyle:'bold',fillColor:soma?[230,246,240]:[241,244,250],textColor:soma?[9,99,73]:[24,32,53]});
+      },didDrawPage:()=>{doc.setFontSize(8);doc.setTextColor(90);doc.text(pdfTexto('Uso gerencial · '+titulo(foto())+' · '+status(foto())+' · página '+doc.getCurrentPageInfo().pageNumber),14,doc.internal.pageSize.getHeight()-9);}});
     }
     doc.save('impresilk-'+state.view+'-'+state.periodo.replace('/','-')+'.pdf');
   }

@@ -16,11 +16,20 @@ const {lancar,contexto,estabilizar}=await import('./visual/base.mjs');
 const browser=await lancar(),report={ficticio:true,redeExternaBloqueada:true,resultados:[],erros:[]};
 async function navegar(page,view){const b=page.locator(`#viewTabs [data-view="${view}"]`);if(!await b.isVisible())await page.locator('#menuToggle').click();await b.click();await estabilizar(page);assert.equal(await page.evaluate(()=>state.view),view);}
 async function baixar(page,tipo,nome){const pending=page.waitForEvent('download');await page.locator(`[data-a-export="${tipo}"]`).click();const dl=await pending,target=path.join(OUT,nome+'.'+tipo);await dl.saveAs(target);const data=await fs.readFile(target);assert.ok(data.length>100);if(tipo==='pdf')assert.equal(data.subarray(0,4).toString(),'%PDF');return data;}
+async function verificarTitulos(page){
+  const titulos=[/1\.0\s*\(\+\)\s*RECEITA\s+BRUTA/,/2\.0\s*\(−\)\s*DEDUÇÕES\s+DA\s+RECEITA/,/3\.0\s*\(=\)\s*RECEITA\s+OPERACIONAL\s+LÍQUIDA/];
+  assert.equal(await page.locator('.a-anual thead th').count(),13);
+  for(const tabela of ['.a-anual','.av-periodo']){
+    const linhas=await page.locator(tabela+' tr.av-principal[data-rubrica]:visible').allInnerTexts();
+    for(const [i,titulo] of titulos.entries())assert.match(linhas[i]||'',titulo,tabela);
+  }
+}
 async function verificarExpansao(page,mobile){
   const todas=page.locator('#pageContent [data-a-todas]');
   const grupo=page.locator('.a-anual [data-a-grupo="deducoes"]');
   const internas=page.locator('tr.av-interna:visible');
   const das=tabela=>page.locator(tabela+' tr.av-interna[data-grupo="deducoes"]').filter({hasText:'DAS Impresilk'});
+  const deducoesCSV=/^"[^"\r\n]*";"2\.0\s+\(−\)\s+DEDUÇÕES DA RECEITA";/m;
   const jan=das('.a-anual').locator('td').first(),fev=das('.a-anual').locator('td').nth(1);
   const arquivo=modo=>(mobile?'mobile':'desktop')+'-internas-'+modo;
   const resultado=page.locator('.a-anual [data-a-mes-rubrica="Jan/2026|resultado"]');
@@ -29,17 +38,20 @@ async function verificarExpansao(page,mobile){
   assert.equal(await todas.count(),1);
   assert.match(await todas.innerText(),/Expandir tudo/i);
   assert.equal(await internas.count(),0);
+  await verificarTitulos(page);
   const total=await resultado.innerText();
   await grupo.click();
   assert.equal(await grupo.getAttribute('aria-expanded'),'true');
   assert.equal(await das('.a-anual').count(),1);
   assert.equal(await das('.av-periodo').count(),1);
+  await verificarTitulos(page);
   assert.equal(await page.locator('tr.av-interna[data-grupo="vendas"]:visible').count(),0);
   // Base fictícia de janeiro de 2026. O DAS de 5.400 representa 5% da receita de 108.000.
   assert.match(await das('.a-anual').innerText(),/2\.4\.1\.2/);
   assert.match(await jan.innerText(),/5\.400,00/);
   assert.match(await jan.innerText(),/5,0%/);
   const csv=(await baixar(page,'csv',arquivo('vertical'))).toString();
+  assert.match(csv,deducoesCSV);
   assert.match(csv,/DAS Impresilk/);
   assert.doesNotMatch(csv,/Lona front fictícia/);
   await das('.av-periodo').locator('[data-a-interna]').first().click();
@@ -60,6 +72,7 @@ async function verificarExpansao(page,mobile){
   assert.match(await fev.innerText(),/5\.600,00/);
   assert.match(await fev.innerText(),/12,0%/);
   await page.selectOption('#avReferenciaMatriz','mes');
+  await verificarTitulos(page);
   assert.match(await fev.innerText(),/3,7%/);
   await fev.locator('[data-a-interna]').click();
   assert.match(await page.locator('#detailDialog').innerText(),/Jan\/2026.*3,7%/);
@@ -67,6 +80,7 @@ async function verificarExpansao(page,mobile){
   await page.locator('#detailDialog').waitFor({state:'hidden'});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
   const mensal=(await baixar(page,'csv',arquivo('horizontal'))).toString();
+  assert.match(mensal,deducoesCSV);
   const imposto=mensal.split(/\r?\n/).filter(l=>l.startsWith('"Fev/2026"')&&l.includes('DAS Impresilk'));
   assert.equal(imposto.length,1);
   assert.match(imposto[0],/Jan\/2026/);
@@ -74,6 +88,7 @@ async function verificarExpansao(page,mobile){
   await page.selectOption('#avReferenciaMatriz','ano');
   await todas.click();
   assert.equal(await internas.count(),0);
+  await verificarTitulos(page);
   assert.match(await todas.innerText(),/Expandir tudo/i);
   assert.doesNotMatch(await page.evaluate(()=>JSON.stringify(ImpresilkAnalise.exportRows())),/DAS Impresilk/);
 }
@@ -99,9 +114,11 @@ async function verificarZeradas(page){
   assert.match(await filtro.innerText(),/Mostrar zeradas/i);
   assert.equal(await zerada.count(),0);
   assert.doesNotMatch(await exportado(),/Seguro fictício/);
+  await verificarTitulos(page);
   assert.deepEqual(await totais(),vertical);
   await page.locator('[data-a-dre-modo="horizontal"]').click();
   assert.equal(await filtro.getAttribute('aria-pressed'),'true');
+  await verificarTitulos(page);
   const horizontal=await totais();
   await todas.click();
   await todas.click();
