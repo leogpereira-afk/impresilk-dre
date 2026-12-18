@@ -114,6 +114,50 @@ test('linhas internas de caixa fecham em centavos no mês e no acumulado sem rep
     assert.equal(JSON.stringify(f),antes);
   }
 });
+function atribuicoes(porConta,code){
+  const parcelas=porConta.get(code)||[];
+  assert.equal(new Set(parcelas.map(p=>p.k)).size,parcelas.length,'Rubrica duplicada em '+code);
+  return Object.fromEntries(parcelas.map(p=>[p.k,p.valor]));
+}
+test('estrutura do plano concilia cada conta e separa as parcelas de grupos mistos por rubrica',()=>{
+  const M=ambiente(),regs=registros(),f=M.fotografia(regs,{},'Set/2026');
+  const {grupos,porConta}=M.estruturaPlano(f);
+  assert.deepEqual(atribuicoes(porConta,'2.4'),{deducoes:6100,variaveis:800,dividas:1400});
+  assert.deepEqual(atribuicoes(porConta,'2.4.1'),{deducoes:5500,dividas:1400});
+  assert.deepEqual(atribuicoes(porConta,'2.1'),{fixas:19300,variaveis:2500});
+  assert.deepEqual(atribuicoes(porConta,'2.13'),{despesasFinanceiras:1400,dividas:17500});
+  assert.ok(grupos.semDetalhamento.some(r=>r.code==='2.99'));
+  for(const {code,value} of f.cells){
+    assert.equal(M.soma(Object.values(atribuicoes(porConta,code))),value,code);
+  }
+});
+test('estrutura do plano mantém os oito movimentos fora do resultado e fecha o caixa no mês e no acumulado',()=>{
+  const M=ambiente(),regs=registros().filter(r=>['Jan/2026','Fev/2026'].includes(r.label));
+  const entradas={emprestimos:'1.4',aIdentificar:'1.7',foraOutras:'1.9'};
+  const saidas={socios:'2.14.2',investimentos:'2.6.1',dividas:'2.4.1.1',transferencias:'2.18',semDetalhamento:'2.99'};
+  for(const reg of regs){
+    reg.cells=[['1',106.06],['1.1',100],['1.4',1.01],['1.7',2.02],['1.9',3.03],
+      ['2',35.15],['2.12',20],['2.14.2',1.01],['2.6.1',2.02],['2.4.1.1',3.03],['2.18',4.04],['2.99',5.05]]
+      .map(([code,value])=>({code,name:'Conta '+code,value}));
+  }
+  for(const labels of [['Jan/2026'],['Jan/2026','Fev/2026']]){
+    const f=M.fotografia(regs,{},labels.at(-1),'caixa',labels),{grupos,porConta}=M.estruturaPlano(f);
+    const originais=M.internas(f);
+    assert.deepEqual(Object.keys(grupos).sort(),[...Object.keys(originais),...Object.keys(entradas),...Object.keys(saidas)].sort());
+    for(const [k,code] of Object.entries({...entradas,...saidas})){
+      assert.deepEqual(Array.from(grupos[k],r=>[r.code,r.valor]),[[code,f.valores[k]]],k);
+    }
+    for(const [k,parcelas] of Object.entries(grupos)){
+      assert.equal(parcelas.length?M.soma(parcelas.map(p=>p.valor)):0,f.valores[k],k);
+    }
+    const entrada=M.soma(Object.values(atribuicoes(porConta,'1')));
+    const saida=M.soma(Object.values(atribuicoes(porConta,'2')));
+    assert.equal(entrada,106.06*labels.length);
+    assert.equal(saida,35.15*labels.length);
+    assert.equal(f.valores.resultado,80*labels.length);
+    assert.equal(M.soma([entrada,-saida]),f.valores.variacao);
+  }
+});
 test('linhas internas conservam só o resíduo da conta mãe, o estorno e o zero explícito das folhas',()=>{
   const M=ambiente(),reg=registros().find(r=>r.label==='Ago/2026');
   reg.cells=[
@@ -128,6 +172,14 @@ test('linhas internas conservam só o resíduo da conta mãe, o estorno e o zero
   ]);
   assert.deepEqual(Array.from(g.fixas,r=>[r.code,r.valor]),[['2.12.11',20]]);
   assert.equal(M.soma(g.variaveis.map(r=>r.valor)),f.valores.variaveis);
+  const {grupos,porConta}=M.estruturaPlano(f);
+  assert.equal(grupos.variaveis.find(r=>r.code==='2.12'&&r.residuo)?.valor,65.52);
+  assert.equal(M.soma(grupos.variaveis.map(r=>r.valor)),100.31);
+  assert.deepEqual(atribuicoes(porConta,'2.12'),{variaveis:100.31,fixas:20});
+  assert.deepEqual(atribuicoes(porConta,'2.12.2'),{variaveis:-5.21});
+  assert.deepEqual(atribuicoes(porConta,'2.12.3'),{variaveis:0});
+  assert.ok(!grupos.variaveis.some(r=>r.code==='2.12.4'));
+  assert.ok(!porConta.has('2.12.4'));
 });
 test('mesmo código com outra identidade não produz uma comparação falsa nem inventa meses sem registro',()=>{
   const M=ambiente(),labels=['Jan/2026','Fev/2026'],regs=registros().filter(r=>labels.includes(r.label));
@@ -159,6 +211,9 @@ test('competência abre receitas e deduções informadas e separa CMV somente qu
   }
   Object.assign(v,{cmv:10.19,custos:45.38,servicos:null});
   const com=M.internas(foto());
+  const {grupos,porConta}=M.estruturaPlano(foto());
+  assert.equal(porConta.size,0);
+  assert.deepEqual(grupos,com);
   assert.ok(com.vendas.some(r=>r.id==='servicos'&&r.valor===null&&r.incompleto));
   assert.deepEqual(Array.from(com.custos,r=>[r.id,r.valor]),[['cmv',10.19],['demaisCustos',35.19]]);
   assert.equal(M.soma(com.custos.map(r=>r.valor)),v.custos);
@@ -166,4 +221,30 @@ test('competência abre receitas e deduções informadas e separa CMV somente qu
   assert.deepEqual(Array.from(M.internas(foto()).custos,r=>r.valor),[0,null]);
   const ausente=M.internas(M.fotografia(regs,{},'Jan/2026','competencia'));
   assert.ok(Object.values(ausente).every(r=>!r.length));
+});
+
+test('a composição de cada subtotal usa as parcelas da DRE uma vez com o sinal correto',()=>{
+  const M=ambiente(),regs=registros();
+  for(const r of regs){
+    const f=M.fotografia(regs,{},r.label),{grupos}=M.estruturaPlano(f);
+    for(const k of ['receitaLiquida','margemContribuicao','ebitda','resultado','variacao']){
+      const valores=[...M.origens(k)].flatMap(([chave,sinal])=>grupos[chave].map(p=>p.valor*sinal));
+      assert.equal(M.soma(valores),f.valores[k],r.label+' '+k);
+    }
+  }
+});
+test('o catálogo recupera títulos omitidos sem emprestar saldos ou comparar códigos reutilizados',()=>{
+  const M=ambiente(),regs=registros().filter(r=>['Jan/2026','Fev/2026'].includes(r.label));
+  const a=regs[0],b=regs[1];
+  const catalogo=a.cells;
+  b.cells=b.cells.filter(c=>c.code!=='2.4.1');
+  b.cells.find(c=>c.code==='2.1').name='Outra conta';
+  const atual=M.fotografia(regs,{},b.label),anterior=M.fotografia(regs,{},a.label);
+  const {porConta}=M.estruturaPlano(atual,catalogo);
+  assert.equal(porConta.get('2.4.1')[0].name,'DAS');
+  const filhos=b.cells.filter(c=>c.code.startsWith('2.4.1.'));
+  assert.equal(M.soma(porConta.get('2.4.1').map(p=>p.valor)),M.soma(filhos.map(c=>c.value)));
+  assert.equal(M.compararConta(atual,anterior,'2.1').disponivel,false);
+  const acumulado=M.estruturaPlano(M.fotografia(regs,{},b.label,'caixa',[a.label,b.label]));
+  assert.ok(acumulado.porConta.get('2.1').every(p=>p.misturada));
 });

@@ -389,6 +389,9 @@ body:is(.dark,[data-theme=dark]) :is(.av-matriz,.av-periodo){--av-soma:#143934;-
 .av-matriz thead .av-par>span:last-child{text-transform:none;letter-spacing:0}
 .a-app .av-tabela .av-interna:hover :is(td,th){background:var(--vig-fundo)}
 @media(min-width:761px){
+ .a-app .av-ano :is(th,td):not(:first-child){padding-inline:5px}
+ .a-app .av-ano td button,.a-app .av-ano .av-principal td button{padding:2px;font-size:12px}
+ .a-app .av-ano .av-principal .av-fracao{font-weight:600}
  .a-app .av-matriz .av-interna td button{min-height:30px}
  .a-app .av-matriz .av-interna :is(th,td){padding-top:3px;padding-bottom:3px}
  .a-app .av-tabela th>.av-nome{padding:4px}
@@ -430,3 +433,38 @@ body:is(.dark,[data-theme=dark]) :is(.av-matriz,.av-periodo){--av-soma:#143934;-
 .a-app .av-matriz thead th{position:sticky;top:0;z-index:2;background:var(--a-bg)}
 .a-app .av-matriz thead th:first-child{z-index:3}
 @media print{.av-controles,.av-saltos{display:none}.av-scroll:has(.av-matriz .av-interna){max-height:none}}
+
+/* Hierarquia do Plano de Contas dentro de cada seção da DRE. */
+.av-legenda{margin:-2px 0 12px;color:var(--a-muted);font-size:12px;line-height:1.45}
+.av-divisor{display:block;color:var(--a-link);font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;margin:6px 0 8px}
+.a-cascata .av-divisor{margin-top:24px}
+.a-cascata .av-secao{display:inline-block;min-width:36px;margin-right:4px}
+.a-app .av-tabela .av-inicio-caixa :is(td,th){border-top:4px solid var(--a-surface)}
+.a-app .av-tabela .av-plano :is(th,td),.a-composicao>button.av-soma-conta{background:var(--a-soft);color:var(--a-link);font-weight:650}
+.av-ramo{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px;align-items:center}
+.a-app .av-tabela .av-plano button,.av-plano .av-codigo,.a-composicao .av-soma-conta small{color:var(--a-link);font-weight:650}
+.a-app .av-tabela .av-plano button:not(.av-seta){font-size:12px;padding:2px 4px}
+.a-app .av-tabela .av-seta{display:grid;place-items:center;font-size:21px;width:30px;min-height:30px;line-height:1;padding:0;border-radius:6px}
+.a-app .av-tabela .av-seta:hover{background:var(--a-surface)}
+.av-seta[aria-expanded=true] span{transform:rotate(90deg)}
+.av-plano .av-nome>span:last-child{padding-left:0}
+.a-app .av-tabela .av-nome>span:last-child{padding-left:calc(min(var(--nivel),4) * 10px)}
+.a-app .av-tabela tr:focus-within th{box-shadow:inset 3px 0 var(--a-link)}
+.a-app .a-contas .av-destino{min-width:145px;max-width:270px}
+.a-app .a-contas .av-destino button{color:var(--a-link);font-weight:650;white-space:normal;padding-left:0}
+.av-destino small{display:block;line-height:1.45;color:var(--a-muted)}
+.av-distribuicao{margin:16px 0}
+.av-distribuicao button,.a-composicao>button.av-soma-conta{padding:10px 12px;border-radius:8px}
+.av-distribuicao button{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;color:var(--a-link);font-size:13px;text-align:left;border:0;border-bottom:1px solid var(--a-border);background:none}
+.av-distribuicao button:is(:hover,.av-selecionada){background:var(--a-soft)}
+.av-distribuicao b{white-space:nowrap;font-variant-numeric:tabular-nums}
+.av-distribuicao small{display:block;color:var(--a-muted);font-size:11px}
+.a-composicao h4{font-size:12px;margin:14px 0 6px}
+@media(max-width:760px){
+ .a-app .av-tabela .av-nome>span:last-child{padding-left:0}
+ .a-app .av-matriz .av-plano button:not(.av-seta){padding:0;font-size:11px}
+ .a-app .av-matriz .av-seta{width:27px;min-height:38px}
+ .a-app .av-periodo tbody tr.av-plano{background:var(--a-soft)}
+ .av-divisor{white-space:normal}
+ .av-distribuicao button{font-size:12px}
+}

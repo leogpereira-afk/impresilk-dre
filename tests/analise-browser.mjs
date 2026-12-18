@@ -16,13 +16,126 @@ const {lancar,contexto,estabilizar}=await import('./visual/base.mjs');
 const browser=await lancar(),report={ficticio:true,redeExternaBloqueada:true,resultados:[],erros:[]};
 async function navegar(page,view){const b=page.locator(`#viewTabs [data-view="${view}"]`);if(!await b.isVisible())await page.locator('#menuToggle').click();await b.click();await estabilizar(page);assert.equal(await page.evaluate(()=>state.view),view);}
 async function baixar(page,tipo,nome){const pending=page.waitForEvent('download');await page.locator(`[data-a-export="${tipo}"]`).click();const dl=await pending,target=path.join(OUT,nome+'.'+tipo);await dl.saveAs(target);const data=await fs.readFile(target);assert.ok(data.length>100);if(tipo==='pdf')assert.equal(data.subarray(0,4).toString(),'%PDF');return data;}
-async function verificarTitulos(page){
+async function verificarTitulos(page,tabelas=['.a-anual','.av-periodo']){
   const titulos=[/1\.0\s*\(\+\)\s*RECEITA\s+BRUTA/,/2\.0\s*\(−\)\s*DEDUÇÕES\s+DA\s+RECEITA/,/3\.0\s*\(=\)\s*RECEITA\s+OPERACIONAL\s+LÍQUIDA/];
   assert.equal(await page.locator('.a-anual thead th').count(),13);
-  for(const tabela of ['.a-anual','.av-periodo']){
+  for(const tabela of tabelas){
     const linhas=await page.locator(tabela+' tr.av-principal[data-rubrica]:visible').allInnerTexts();
     for(const [i,titulo] of titulos.entries())assert.match(linhas[i]||'',titulo,tabela);
   }
+}
+async function verificarTabelaAnual(page,mobile){
+  const tabela=page.locator('.a-anual'),todas=page.locator('[data-a-todas]'),filtro=page.locator('[data-a-zeradas]');
+  const deducoes=tabela.locator('[data-a-grupo="deducoes"]');
+  const internas=tabela.locator('tr.av-interna:visible'),conta=nome=>internas.filter({hasText:nome});
+  const saldos=()=>tabela.locator('tr.av-subtotal').allTextContents();
+  assert.equal(await page.locator('.av-periodo').count(),0);
+  await verificarTitulos(page,['.a-anual']);
+  const antes=await saldos();
+  assert.ok(antes.length>0);
+  assert.equal(await internas.count(),0);
+  assert.equal(await filtro.getAttribute('aria-pressed'),'false');
+  await deducoes.click();
+  assert.equal(await deducoes.getAttribute('aria-expanded'),'true');
+  assert.equal(await conta('Lona front fictícia').count(),0);
+  const das=conta('DAS Impresilk').locator('td');
+  assert.equal(await das.count(),12);
+  assert.match(await das.first().innerText(),/5\.400,00.*5,0%/s);
+  assert.match(await das.last().innerText(),/—/);
+  await deducoes.click();
+  assert.equal(await internas.count(),0);
+  await todas.click();
+  assert.match(await todas.innerText(),/Recolher tudo/i);
+  assert.equal(await conta('Seguro fictício').count(),1);
+  await filtro.click();
+  assert.equal(await filtro.getAttribute('aria-pressed'),'true');
+  assert.equal(await conta('Seguro fictício').count(),0);
+  // O mês de referência é setembro. Uma saída exclusiva de janeiro deve continuar na tabela.
+  assert.match(await conta('Rateio pontual').locator('td').first().innerText(),/25,00/);
+  assert.equal(await conta('Lona front fictícia').count(),1);
+  await verificarTitulos(page,['.a-anual']);
+  assert.deepEqual(await saldos(),antes);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  const arquivo=(mobile?'mobile':'desktop')+'-internas-anual';
+  const csv=(await baixar(page,'csv',arquivo)).toString();
+  assert.doesNotMatch(csv,/Seguro fictício/);
+  assert.match(csv,/2\.0 \(−\) DEDUÇÕES DA RECEITA/);
+  const linhas=csv.split(/\r?\n/).filter(l=>l.includes('DAS Impresilk'));
+  assert.equal(linhas.length,2);
+  for(const l of linhas)assert.equal(l.split(';').length,13);
+  assert.match(linhas[0],/2\.4\.1\.2.*;"5400,00";/);
+  assert.match(linhas[1],/;"5,0%";/);
+  const pdf=(await baixar(page,'pdf',arquivo)).toString('latin1');
+  assert.match(pdf,/Janeiro a junho/);
+  assert.match(pdf,/Julho a dezembro/);
+  assert.match(pdf,/DAS Impresilk/);
+  assert.doesNotMatch(pdf,/Seguro fict/);
+  await filtro.click();
+  assert.equal(await conta('Seguro fictício').count(),1);
+  await todas.click();
+  assert.equal(await internas.count(),0);
+  assert.deepEqual(await saldos(),antes);
+}
+async function verificarPlano(page,mobile){
+  const matriz=page.locator('.av-matriz'),detalhe=page.locator('#detailContent');
+  const ramo=(k,c)=>matriz.locator(`.av-plano[data-grupo="${k}"][data-codigo="${c}"]`);
+  const mes=(k,c)=>ramo(k,c).locator('td').nth(8);
+  const todos=page.locator('[data-a-todas]');
+  const aba=modo=>page.locator(`[data-a-dre-modo="${modo}"]`).click();
+  await aba('ano');await todos.click();
+  const antes=await matriz.locator('.av-subtotal').allTextContents();
+  for(const modo of ['ano','vertical','horizontal']){
+    await aba(modo);
+    assert.match(await ramo('deducoes','2.4').innerText(),/Impostos/);
+    for(const [k,v] of [['deducoes','6.100,00'],['variaveis','800,00'],['dividas','1.400,00']]){
+      assert.ok((await mes(k,'2.4').innerText()).includes(v),modo+' '+k);
+    }
+    const abrir=ramo('deducoes','2.4.1').locator('[data-a-ramo]');
+    await abrir.click();
+    assert.equal(await matriz.locator('[data-codigo="2.4.1.2"]').count(),0);
+    assert.equal(await matriz.locator('[data-codigo="2.4.1.1"]').count(),1);
+    assert.equal(await abrir.getAttribute('aria-expanded'),'false');
+    assert.match(await todos.innerText(),/Expandir tudo/i);
+    await todos.click();
+    assert.equal(await matriz.locator('[data-codigo="2.4.1.2"]').count(),1);
+    assert.equal(await matriz.locator('[data-codigo="2.99"]').count(),1);
+    assert.equal(await matriz.locator('[data-rubrica="variacao"]').count(),1);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  }
+  await aba('ano');
+  assert.deepEqual(await matriz.locator('.av-subtotal').allTextContents(),antes);
+  const plano=page.locator('.a-contas');
+  await ramo('variaveis','2.1').locator('td').first().locator('button').click();
+  assert.equal(await detalhe.locator('[data-a-destino]').count(),2);
+  assert.match(await detalhe.innerText(),/Jan\/2026/);
+  await detalhe.locator('[data-a-plano]').click();
+  await page.locator('#detailDialog').waitFor({state:'hidden'});
+  assert.equal(await page.inputValue('#aBuscaConta'),'2.1');
+  assert.match(await plano.locator('caption').innerText(),/Jan\/2026/);
+  assert.equal(await plano.locator('tr[data-codigo="2.12"]').count(),0);
+  assert.equal(await plano.locator('tr[data-codigo="2.1.12"]').count(),1);
+  await plano.locator('[data-a-expand="2.1"]').click();
+  assert.equal(await plano.locator('tr[data-codigo="2.1.12"]').count(),0);
+  await plano.locator('[data-a-expand="2.1"]').click();
+  const planilha=await page.evaluate(()=>JSON.stringify(ImpresilkAnalise.exportRows()));
+  assert.match(planilha,/Comissões de vendas/);assert.doesNotMatch(planilha,/Materiais e insumos/);
+  await plano.locator('[data-a-destino="variaveis"][data-codigo="2.1.12"]').click();
+  assert.equal(await page.evaluate(()=>state.anoTodo),true);
+  assert.equal(await page.evaluate(()=>document.activeElement.dataset.aMes),'Jan/2026');
+  await mes('deducoes','2.4').locator('button').click();
+  assert.equal(await detalhe.locator('[data-a-destino]').count(),3);
+  assert.match(await detalhe.innerText(),/8\.300,00/);
+  await page.screenshot({path:path.join(OUT,(mobile?'mobile':'desktop')+'-distribuicao.png')});
+  await detalhe.locator('[data-a-destino="dividas"]').click();
+  await page.locator('#detailDialog').waitFor({state:'hidden'});
+  assert.equal(await page.evaluate(()=>document.activeElement.dataset.aChave),'dividas');
+  await todos.click();
+  await aba('cascata');
+  const cascata=await page.evaluate(()=>ImpresilkAnalise.exportRows().map(r=>r[0]).join('|'));
+  assert.match(cascata,/2.0 .−. DEDUÇÕES DA RECEITA/);assert.match(cascata,/C9 .=. VARIAÇÃO DE CAIXA/);
+  await page.locator('.a-cascata [data-a-rubrica="deducoes"]').click();
+  assert.match(await detalhe.locator('.av-soma-conta').filter({hasText:'Impostos'}).innerText(),/2\.4/);
+  await page.locator('#detailClose').click();await page.locator('#detailDialog').waitFor({state:'hidden'});
 }
 async function verificarExpansao(page,mobile){
   const todas=page.locator('#pageContent [data-a-todas]');
@@ -137,7 +250,13 @@ async function verificarZeradas(page){
 try{
  for(const mobile of [false,true]){
   const srv=criarServidor(),reg=srv.registros.find(r=>r.label==='Set/2026');
-  for(const r of srv.registros)r.cells.push({code:'2.5.5',name:'Seguro fictício',level:3,parent:'2.5',value:0});
+  for(const r of srv.registros){
+    r.cells.push({code:'2.5.5',name:'Seguro fictício',level:3,parent:'2.5',value:0});
+    // Desmembrar parte da energia sem alterar o total de despesas da base de teste.
+    const rateio=r.label==='Jan/2026'?25:0;
+    r.cells.find(c=>c.code==='2.5.2').value-=rateio;
+    r.cells.push({code:'2.5.6',name:'Rateio pontual',level:3,parent:'2.5',value:rateio});
+  }
   srv.cfg.demonstrativosCompetencia.meses.Ago_2026.valores.cmv=1234.56;
   const evento=reg.eventos.find(e=>e.natureza==='saida');
   reg.retrabalhoCobertura={completa:false,fonte:'fixture sintética'};
@@ -169,6 +288,7 @@ try{
   await page.screenshot({path:path.join(OUT,`${mobile?'mobile':'desktop'}-dre.png`),fullPage:true});
   assert.deepEqual(await page.locator('[data-a-dre-modo]').allTextContents(),['Cascata e comparação','Tabela anual','Análise vertical','Análise horizontal']);
   assert.match(await page.locator('.a-anual [data-a-mes-rubrica="Jan/2026|vendas"]').innerText(),/100,0%/);
+  await verificarTabelaAnual(page,mobile);
   await page.locator('[data-a-dre-modo="vertical"]').click();
   assert.match(await page.locator('.av-periodo tbody tr').first().innerText(),/100,0%/);
   await page.locator('[data-a-dre-modo="horizontal"]').click();
@@ -199,10 +319,12 @@ try{
   await page.locator('#detailClose').click();await page.waitForTimeout(120);
   await verificarExpansao(page,mobile);
   await verificarZeradas(page);
+  await verificarPlano(page,mobile);
   await page.evaluate(()=>selecionarPeriodo('Ago/2026'));
   await page.locator('[data-a-base="competencia"]').click();
   await page.locator('[data-a-dre-modo="vertical"]').click();
   assert.match(await page.locator('.av-cmv summary').innerText(),/1\.234,56/);
+  assert.equal(await page.locator('.av-plano,[data-rubrica="variacao"],[data-rubrica="dividas"]').count(),0);
   const custos=page.locator('.av-periodo [data-a-grupo="custos"]');
   await custos.click();
   assert.equal(await page.locator('.av-periodo tr.av-interna[data-grupo="custos"] [data-a-rubrica="cmv"]').count(),1);

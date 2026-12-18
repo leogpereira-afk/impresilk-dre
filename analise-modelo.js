@@ -66,21 +66,57 @@ var DREAnalise = (() => {
   const gruposCaixa=['vendas','deducoes','variaveis','fixas','receitasFinanceiras','despesasFinanceiras'];
   const grupoDaLinha=new Map(gruposCaixa.flatMap(g=>partes(g).map(([k])=>[k,g])));
   const ordemConta=new Intl.Collator('pt-BR',{numeric:true});
+  const linhasPonte=()=>DRESimples.LINHAS.filter(l=>l.tipo==='ponte');
+  const identidade=nome=>normal(nome).trim().replace(/\s+/g,' ');
+  // A composição de um resultado abre cada seção de origem uma única vez.
+  const origens=key=>new Map(partes(key).map(([k,sinal])=>[grupoDaLinha.get(k)||k,sinal]));
   function internas(f){
-    if(f.base==='competencia')return internasCompetencia(f);
-    const grupos=Object.fromEntries(gruposCaixa.map(k=>[k,new Map()]));
+    const {grupos}=estruturaPlano(f);
+    return f.base==='competencia'?grupos:Object.fromEntries(gruposCaixa.map(k=>[k,grupos[k]]));
+  }
+  // Apenas "grupos" contém parcelas aditivas. O índice inverso inclui a parcela
+  // própria e as filhas de cada conta, separadas pelo destino efetivo na DRE.
+  function estruturaPlano(f,catalogo=[]){
+    const porConta=new Map(),variadas=new Set();
+    if(f.base==='competencia')return {grupos:internasCompetencia(f),porConta,variadas};
+    const chaves=[...gruposCaixa,...linhasPonte().map(l=>l.id)];
+    const grupos=Object.fromEntries(chaves.map(k=>[k,new Map()]));
+    const titulos=new Map(catalogo.map(c=>[c.code,c.name]));
+    const identidades=new Map();
+    for(const mes of f.itens)for(const c of mes.reg?.cells||[]){
+      if(!c.name)continue;
+      const nome=identidade(c.name);
+      if(identidades.has(c.code)&&identidades.get(c.code)!==nome)variadas.add(c.code);
+      identidades.set(c.code,nome);
+      titulos.set(c.code,c.name);
+    }
     for(const mes of f.itens){
       if(!f.mesmoEscopo||!mes.apuracao)continue;
-      function registrar(linha,{code,name,valor,residuo}){
-        const grupo=grupoDaLinha.get(linha);
-        if(!grupo)return;
+      function registrar(linha,{code,name,valor,residuo,conferir,nota}){
+        const grupo=grupoDaLinha.get(linha)||linha;
+        if(!Object.hasOwn(grupos,grupo))return;
         // O ERP reutiliza códigos para outras contas. Não comparar só pelo número.
-        const id=code+':'+encodeURIComponent(normal(name).trim().replace(/\s+/g,' '));
+        const id=code+':'+encodeURIComponent(identidade(name));
         const mapa=grupos[grupo],r=mapa.get(id)||{id,code,name,centavos:0,meses:0,residuo:false};
         r.centavos+=Math.round(valor*100);
         r.meses++;
         r.residuo ||= !!residuo;
+        if(conferir)r.conferir=conferir;
+        if(nota)r.nota=nota;
         mapa.set(id,r);
+        // O código 2.1 contém 2.1.12, mas nunca 2.12. Um nível ausente
+        // não cria uma conta fictícia e não interrompe os níveis superiores.
+        for(let codigo=code;codigo;codigo=codigo.substring(0,codigo.lastIndexOf('.'))){
+          if(codigo!==code&&!titulos.has(codigo))continue;
+          if(!porConta.has(codigo))porConta.set(codigo,new Map());
+          const destinos=porConta.get(codigo);
+          const parte=destinos.get(grupo)||{k:grupo,code:codigo,name:titulos.get(codigo)||codigo,
+            id:'plano:'+codigo,centavos:0,periodos:new Set(),temFilhas:false};
+          parte.centavos+=Math.round(valor*100);
+          parte.periodos.add(mes.label);
+          parte.temFilhas ||= codigo!==code;
+          destinos.set(grupo,parte);
+        }
       }
       for(const [linha,contas] of Object.entries(mes.apuracao.composicao)){
         for(const conta of contas)registrar(linha,conta);
@@ -89,22 +125,28 @@ var DREAnalise = (() => {
       // explícitos de contas finais, nunca preencher uma ausência como movimento zero.
       const cells=mes.reg.cells.filter(c=>numero(c.value)!==null&&/^\d+(\.\d+)+$/.test(c.code));
       if(!cells.some(c=>c.value===0))continue;
-      const nomes=new Map(cells.map(c=>[c.code,c.name])),pais=new Set();
+      const nomes=new Map(mes.reg.cells.map(c=>[c.code,c.name])),pais=new Set();
       for(const {code} of cells){
         for(let i=code.lastIndexOf('.');i>0;i=code.lastIndexOf('.',i-1))pais.add(code.slice(0,i));
       }
       for(const c of cells){
         if(c.value!==0||pais.has(c.code))continue;
-        const {linha}=DRESimples.classificar(c.code,k=>nomes.get(k));
-        registrar(linha,{code:c.code,name:c.name||c.code,valor:0});
+        const regra=DRESimples.classificar(c.code,k=>nomes.get(k));
+        registrar(regra.linha,{...regra,code:c.code,name:c.name||c.code,valor:0});
       }
     }
-    return Object.fromEntries(gruposCaixa.map(k=>{
+    for(const [code,destinos] of porConta){
+      porConta.set(code,[...destinos.values()].map(({centavos,periodos,...p})=>({
+        ...p,valor:f.valores[p.k]==null?null:centavos/100,incompleto:periodos.size!==f.itens.length,misturada:variadas.has(code)
+      })));
+    }
+    const parcelas=Object.fromEntries(chaves.map(k=>{
       const linhas=[...grupos[k].values()].map(({centavos,meses,...conta})=>({
         ...conta,valor:f.valores[k]==null?null:centavos/100,incompleto:meses!==f.itens.length
       }));
       return [k,linhas.sort((a,b)=>ordemConta.compare(a.code,b.code)||ordemConta.compare(a.name,b.name))];
     }));
+    return {grupos:parcelas,porConta,variadas};
   }
   function internasCompetencia(f){
     const grupos={vendas:[],deducoes:[],custos:[]};
@@ -155,8 +197,10 @@ var DREAnalise = (() => {
   function historico(records,code,label,quantidade=12){
     return Array.from({length:quantidade},(_,i)=>{const l=deslocar(label,i-quantidade+1),reg=records.find(r=>r.label===l);return {label:l,valor:numero(reg?.cells?.find(c=>c.code===code)?.value),parcial:reg?DREFinancas.qualidade(reg).parcial:false,nome:reg?.cells?.find(c=>c.code===code)?.name||null};});
   }
+  const mesmoNome=(a,b)=>!a?.misturada&&!b?.misturada&&identidade(a?.name)===identidade(b?.name);
   function compararConta(atual,anterior,code){
-    const valor=numero(atual.cells.find(c=>c.code===code)?.value),previo=numero(anterior.cells.find(c=>c.code===code)?.value);
+    const a=atual.cells.find(c=>c.code===code),b=anterior.cells.find(c=>c.code===code);
+    const valor=numero(a?.value),previo=mesmoNome(a,b)?numero(b?.value):null;
     return {...comparar({...atual,valores:{conta:valor}},{...anterior,valores:{conta:previo}},'conta'),valor,anterior:previo};
   }
   function movimentos(foto,code){
@@ -204,5 +248,5 @@ var DREAnalise = (() => {
   }
   const csvCell=v=>{if(typeof v==='number')return Number.isFinite(v)?'"'+v.toFixed(2).replace('.',',')+'"':'""';let s=String(v??'');if(/^\s*[=+@-]/.test(s)&&!/^[-+]?(?:\d+|\d{1,3}(?:\.\d{3})+),\d+(?:%| p\.p\.)$/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
   const csv=rows=>'\ufeff'+rows.map(r=>r.map(csvCell).join(';')).join('\r\n');
-  return {MESES,numero,soma,participacao,analisar,normal,deslocar,fotografia,composicao,internas,ponteCaixa,comparar,compararConta,historico,movimentos,categoria,retrabalhos,csv};
+  return {MESES,numero,soma,participacao,analisar,normal,deslocar,fotografia,composicao,internas,estruturaPlano,linhasPonte,origens,mesmoNome,ponteCaixa,comparar,compararConta,historico,movimentos,categoria,retrabalhos,csv};
 })();
