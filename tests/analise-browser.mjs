@@ -136,6 +136,9 @@ async function verificarPlano(page,mobile){
   await page.locator('.a-cascata [data-a-rubrica="deducoes"]').click();
   assert.match(await detalhe.locator('.av-soma-conta').filter({hasText:'Impostos'}).innerText(),/2\.4/);
   await page.locator('#detailClose').click();await page.locator('#detailDialog').waitFor({state:'hidden'});
+  // O evento close dispara history.back() depois que o diálogo já ficou oculto.
+  // A troca de mês seguinte precisa aguardar a saída da entrada do diálogo.
+  await page.waitForFunction(()=>!history.state?.dialogo);
 }
 async function verificarExpansao(page,mobile){
   const todas=page.locator('#pageContent [data-a-todas]');
@@ -323,6 +326,7 @@ try{
   await page.evaluate(()=>selecionarPeriodo('Ago/2026'));
   await page.locator('[data-a-base="competencia"]').click();
   await page.locator('[data-a-dre-modo="vertical"]').click();
+  assert.equal(await page.evaluate(()=>state.periodo),'Ago/2026');
   assert.match(await page.locator('.av-cmv summary').innerText(),/1\.234,56/);
   assert.equal(await page.locator('.av-plano,[data-rubrica="variacao"],[data-rubrica="dividas"]').count(),0);
   const custos=page.locator('.av-periodo [data-a-grupo="custos"]');
