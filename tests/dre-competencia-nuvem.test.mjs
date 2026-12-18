@@ -10,6 +10,21 @@ const registro=(c,revisao,extra={},parcial=false)=>{const v=valores(c,extra);if(
 // Como a tela: o original sai de uma cópia do state.cfg, que depois de salvar é o cfg devolvido por salvar.
 const original=(c,cfg)=>structuredClone(c.DRECompetencia.obter(cfg,'Set_2026'));
 
+test('CMV só grava com administração e revisão, sem incluir as entradas auxiliares de estoque',async()=>{
+ const c=context(),n=nuvem(),C=c.DRECompetencia;
+ const base={api:n.api,admin:true,id:'Set_2026',original:null,registro:registro(c,'r1',{custos:100,cmv:30,cmvInicial:50,cmvCompras:10,cmvFinal:30})};
+ await assert.rejects(C.salvar({...base,admin:false}),/administração/);
+ await assert.rejects(C.salvar({...base,registro:registro(c,'r2',{custos:80,cmv:81})}),/CMV/);
+ await assert.rejects(C.salvar({...base,registro:registro(c,'',{cmv:0})}),/revisão/);
+ assert.equal(n.writes,0);
+ const r=await C.salvar(base),mes=original(c,r.cfg);
+ assert.equal(mes.valores.cmv,30);assert.equal(mes.valores.custos,100);assert.equal(mes.estado,'preenchido');
+ for(const aux of ['cmvInicial','cmvCompras','cmvFinal'])assert.ok(!(aux in mes.valores));
+ const proximo=await C.salvar({...base,original:mes,registro:registro(c,'r3',{custos:null,cmv:20})});
+ const novo=original(c,proximo.cfg);
+ assert.equal(novo.valores.cmv,20);assert.equal(novo.estado,'parcial');assert.equal(novo.historico[0].valores.cmv,30);
+});
+
 test('salvar o mesmo mês de novo na sessão não acusa conflito só porque o jsonb reordenou as chaves',async()=>{
  const c=context(),n=nuvem(),C=c.DRECompetencia;
  let res=await C.salvar({api:n.api,admin:true,id:'Set_2026',original:null,registro:registro(c,'r1',{produtos:1000,custos:400})});

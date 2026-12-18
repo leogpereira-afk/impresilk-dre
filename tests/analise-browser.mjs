@@ -19,6 +19,7 @@ async function baixar(page,tipo,nome){const pending=page.waitForEvent('download'
 try{
  for(const mobile of [false,true]){
   const srv=criarServidor(),reg=srv.registros.find(r=>r.label==='Set/2026');
+  srv.cfg.demonstrativosCompetencia.meses.Ago_2026.valores.cmv=1234.56;
   const evento=reg.eventos.find(e=>e.natureza==='saida');
   reg.retrabalhoCobertura={completa:false,fonte:'fixture sintética'};
   reg.retrabalhos=[{id:'RT-FICTICIO-01',empresa:evento.empresa,osNumero:'OS-TESTE-001',data:'2026-09-12',cliente:'Cliente Fictício A',servico:'Impressão fictícia',motivo:'Acabamento de teste',custoRegistrado:250,custoEstimado:300,contas:[evento.contaGerencial],movimentosIds:[evento.pagamentoId],incluidoDRE:true,status:'Concluído'},{id:'RT-FICTICIO-02',empresa:evento.empresa,osNumero:'OS-TESTE-002',data:'2026-09-13',cliente:'Cliente Fictício B',servico:'Instalação fictícia',motivo:'Estimativa de teste',custoEstimado:80,contas:[],status:'Em análise'}];
@@ -47,6 +48,57 @@ try{
   await page.locator('[data-a-dre-modo="ano"]').click();assert.equal(await page.locator('.a-anual thead th').count(),13);
   for(const tipo of ['csv','pdf'])await baixar(page,tipo,`${mobile?'mobile':'desktop'}-dre`);
   await page.screenshot({path:path.join(OUT,`${mobile?'mobile':'desktop'}-dre.png`),fullPage:true});
+  assert.deepEqual(await page.locator('[data-a-dre-modo]').allTextContents(),['Cascata e comparação','Tabela anual','Análise vertical','Análise horizontal']);
+  assert.match(await page.locator('.a-anual [data-a-mes-rubrica="Jan/2026|vendas"]').innerText(),/100,0%/);
+  await page.locator('[data-a-dre-modo="vertical"]').click();
+  assert.match(await page.locator('.av-periodo tbody tr').first().innerText(),/100,0%/);
+  await page.locator('[data-a-dre-modo="horizontal"]').click();
+  assert.equal(await page.locator('.av-periodo tbody tr').first().locator('td').last().innerText(),'—');
+  await page.selectOption('#aCompararPeriodo','');
+  await page.evaluate(()=>selecionarPeriodo('Ago/2026'));
+  assert.match(await page.locator('.av-periodo thead').textContent(),/Jul\/2026/);
+  assert.match(await page.locator('.av-periodo tbody tr').first().locator('td').last().innerText(),/\d,\d%/);
+  await page.evaluate(()=>selecionarAno(2026));
+  await page.selectOption('#aCompararPeriodo','2025');
+  for(const modo of ['vertical','horizontal']){
+    await page.locator(`[data-a-dre-modo="${modo}"]`).click();
+    await estabilizar(page);
+    assert.equal(await page.locator('.a-anual thead th').count(),13);
+    assert.doesNotMatch(await page.locator('#pageContent').innerText(),/undefined|NaN|Infinity/);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    const nome=(mobile?'mobile':'desktop')+'-'+modo;
+    const csv=(await baixar(page,'csv',nome)).toString();
+    assert.match(csv,modo==='vertical'?/Diferença \(p\.p\.\)/:/Variação %/);
+    assert.match(csv,/100,0%/);assert.match(csv,/Jan\/2025/);
+    await baixar(page,'pdf',nome);
+    await page.screenshot({path:path.join(OUT,nome+'.png'),fullPage:true});
+  }
+  const jan=page.locator('.a-anual [data-a-mes-rubrica="Jan/2026|vendas"]');
+  assert.match(await jan.innerText(),/%/);
+  assert.match(await page.locator('.a-anual [data-a-mes-rubrica="Set/2026|vendas"]').innerText(),/Parcial/);
+  await jan.click();assert.match(await page.locator('#detailContent').innerText(),/Jan\/2026/);
+  await page.locator('#detailClose').click();await page.waitForTimeout(120);
+  await page.evaluate(()=>selecionarPeriodo('Ago/2026'));
+  await page.locator('[data-a-base="competencia"]').click();
+  await page.locator('[data-a-dre-modo="vertical"]').click();
+  assert.match(await page.locator('.av-cmv summary').innerText(),/1\.234,56/);
+  await page.locator('[data-a-rubrica="cmv"]').first().click();
+  assert.match(await page.locator('#detailContent').innerText(),/1\.234,56/);
+  await page.locator('#detailClose').click();await page.waitForTimeout(120);
+  await page.locator('.av-cmv summary').first().click();
+  await page.locator('#pageContent [data-a-cmv="Ago/2026"]').click();
+  assert.equal(await page.locator('#competenciaForm [name="cmv"]').inputValue(),'1.234,56');
+  await page.locator('#competenciaForm summary').filter({hasText:'Calcular CMV'}).click();
+  for(const [id,v] of [['Inicial','2.000,00'],['Compras','965,15'],['Final','1.050,10']])await page.locator('#cmv'+id).fill(v);
+  assert.match(await page.locator('#cmvResultado').innerText(),/1\.915,05/);
+  await page.locator('#competenciaForm [name="cmv"]').fill('');
+  await page.locator('#competenciaUsarCMV').click();
+  assert.equal(await page.locator('#competenciaForm [name="cmv"]').inputValue(),'1.915,05');
+  await page.locator('#competenciaCancelar').click();await page.waitForTimeout(120);
+  assert.match(await page.locator('.av-cmv summary').innerText(),/1\.234,56/);
+  await page.locator('[data-a-base="caixa"]').click();
+  await page.evaluate(()=>selecionarPeriodo('Set/2026'));
+  await page.locator('[data-a-dre-modo="ano"]').click();
   await navegar(page,'analises');await page.locator('[data-a-go="retrabalho"]').click();assert.equal(await page.locator('#pageContent tbody tr').count(),3);await page.getByRole('button',{name:'O.S. OS-TESTE-001'}).click();assert.match(await page.locator('#detailContent').innerText(),/já incluído/);await page.locator('#detailClose').click();await page.waitForTimeout(120);await page.screenshot({path:path.join(OUT,`${mobile?'mobile':'desktop'}-retrabalho.png`),fullPage:true});for(const tipo of ['csv','pdf'])await baixar(page,tipo,`${mobile?'mobile':'desktop'}-retrabalho`);
   await page.selectOption('#aReCliente','Cliente Fictício B');assert.equal(await page.locator('#pageContent tbody tr').count(),1);await page.evaluate(()=>{state.view='inicio';render();});await page.locator('[data-a-base="competencia"]').click();assert.match(await page.locator('.a-contexto').innerText(),/Competência/);assert.equal(await page.locator('[data-a-rubrica="margemContribuicao"] strong').innerText(),'—');await page.locator('[data-a-base="caixa"]').click();
   await page.locator('#themeToggle').click();await page.screenshot({path:path.join(OUT,`${mobile?'mobile':'desktop'}-escuro.png`),fullPage:true});

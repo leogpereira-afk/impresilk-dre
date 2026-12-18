@@ -31,7 +31,8 @@
   }
   const labels=()=>telaNoAno()?PT_MON.slice(0,PT_MON.indexOf(state.periodo.split('/')[0])+1).map(m=>m+'/'+state.periodo.split('/')[1]):[state.periodo];
   const foto=(label=state.periodo,ls=labels())=>M.fotografia(state.records,state.cfg,label,dreUI.base,ls);
-  const pct=v=>v==null?'—':v.toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1})+'%';
+  const exibido=v=>M.numero(v)==null?null:Math.abs(v)<.05?0:v;
+  const pct=v=>exibido(v)===null?'—':exibido(v).toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1})+'%';
   const br=v=>v==null?'—':money(v),dt=v=>/^\d{4}-\d{2}-\d{2}/.test(v||'')?v.slice(0,10).split('-').reverse().join('/'):'Não informada';
   const dataHora=v=>v&&Number.isFinite(+new Date(v))?new Date(v).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'Não registrada';
   const tom=(n,positivo=true)=>n==null||n===0?'':(n>0)===positivo?'a-positivo':'a-negativo';
@@ -55,9 +56,9 @@
   const go=(v,label)=>btn(label,`data-go="${v}"`);
   function contexto(f){return `<div class="a-contexto"><span class="a-badge ${f.parcial?'a-parcial':''}">${esc(status(f))}</span><span>${esc(titulo(f))} · ${f.base==='caixa'?'Caixa gerencial':'Competência informada'}</span><span>${vigIcone('relogio')}Atualização · ${esc(dataHora(f.atualizadoEm))}</span></div>`;}
   function base(f,principal=false){return `<div class="a-toolbar"><div class="a-segment" role="group" aria-label="Base da análise">${['caixa','competencia'].map(b=>btn(b==='caixa'?'Caixa':'Competência',`data-a-base="${b}" aria-pressed="${f.base===b}"`)).join('')}</div>${principal?compararEscolha(f):''}<div class="a-export">${btn('↓ CSV','data-a-export="csv"')}${btn('↓ PDF','data-a-export="pdf"')}</div></div>`;}
-  function notas(f){return `<details class="a-notas"><summary>ⓘ Como interpretar os números</summary><p>${f.base==='caixa'?'Receita e resultado seguem os recebimentos e pagamentos classificados na DRE gerencial de caixa. Compras pagas não equivalem ao custo contábil do que foi vendido.':'Competência usa a apuração revisada existente; valores ausentes permanecem sem apuração. Ela não é distribuída automaticamente pelas contas de caixa.'}</p><p>Contas pai já incluem suas filhas. A composição desconta os valores das filhas para evitar duplicidade. Fechado só aparece quando o fechamento está registrado. Dados de períodos parciais podem mudar.</p><p>Com um período parcial, o painel mostra os dois valores sem calcular a diferença. O percentual só aparece quando a referência é positiva.</p><p>Retrabalho é uma análise do custo identificado: ele não é descontado novamente da DRE. Estimativas e custos registrados aparecem separados. Valores ausentes são mostrados como “—”.</p>${!f.mesmoEscopo?'<p>Os períodos têm escopos diferentes; os totais conjuntos foram suspensos.</p>':''}</details>`;}
+  function notas(f){return `<details class="a-notas"><summary>ⓘ Como interpretar os números</summary><p>${f.base==='caixa'?'Receita e resultado seguem os recebimentos e pagamentos classificados na DRE gerencial de caixa. Compras pagas não equivalem ao custo contábil do que foi vendido.':'Competência usa a apuração revisada existente; valores ausentes permanecem sem apuração. Ela não é distribuída automaticamente pelas contas de caixa.'}</p><p>Contas pai já incluem suas filhas. A composição desconta os valores das filhas para evitar duplicidade. Fechado só aparece quando o fechamento está registrado. Dados de períodos parciais podem mudar.</p><p>Com um período parcial, o painel mostra os dois valores sem calcular a diferença. A variação percentual exige referência positiva.</p><p>A análise vertical mostra o valor como percentual da receita bruta da mesma base e do mesmo período. No acumulado, usamos os totais do período. A análise horizontal compara os períodos selecionados. Se a receita ou a referência não for positiva, o respectivo percentual fica em branco ou aparece como “—”.</p><p>Retrabalho é uma análise do custo identificado: ele não é descontado novamente da DRE. Estimativas e custos registrados aparecem separados. Valores ausentes são mostrados como “—”.</p>${!f.mesmoEscopo?'<p>Os períodos têm escopos diferentes; os totais conjuntos foram suspensos.</p>':''}</details>`;}
   function ranking(f){return M.composicao(f,'fixas').concat(M.composicao(f,'variaveis'),M.composicao(f,'deducoes'),M.composicao(f,'despesasFinanceiras')).reduce((rows,r)=>{const root=f.cells.filter(c=>r.code===c.code||r.code.startsWith(c.code+'.')).filter(c=>c.code.split('.').length===2)[0],code=root?.code||r.code;const old=rows.get(code)||{code,name:root?.name||r.name,valor:0};old.valor+=Math.round(r.valor*100);rows.set(code,old);return rows;},new Map());}
-  function listaRanking(f,limite=3){const rows=[...ranking(f).values()].sort((a,b)=>b.valor-a.valor).slice(0,limite),max=Math.max(1,...rows.map(r=>r.valor));return rows.length?`<div class="a-ranking">${rows.map((r,i)=>`<button data-a-conta="${esc(r.code)}"><span class="a-rank-n">${i+1}</span><span><b>${esc(r.name)}</b><small>${esc(r.code)}</small><i style="--largura:${Math.max(0,r.valor/max*100)}%"></i></span><strong>${esc(br(r.valor/100))}</strong></button>`).join('')}</div>`:'<p class="a-muted">Sem composição por conta nesta base.</p>';}
+  function listaRanking(f,limite=3){const rows=[...ranking(f).values()].sort((a,b)=>b.valor-a.valor).slice(0,limite),max=Math.max(1,...rows.map(r=>r.valor));return rows.length?`<div class="a-ranking">${rows.map((r,i)=>`<button data-a-conta="${esc(r.code)}"><span class="a-rank-n">${i+1}</span><span><b>${esc(r.name)}</b><small>${esc(r.code)}</small><i style="--largura:${Math.max(0,r.valor/max*100)}%"></i></span><strong>${esc(br(r.valor/100))}${peso(f,r.valor/100)}</strong></button>`).join('')}</div>`:'<p class="a-muted">Sem composição por conta nesta base.</p>';}
   function ilustraArea(area){
     const azul='#002561';
     const barra=(x,y,frente,lado,topo)=>`<g transform="translate(${x} 0)">
@@ -133,6 +134,11 @@
   }
 
   const traços={
+    vertical:'M4 21h16M6 17V9h4v8zM14 17V3h4v14z',
+    horizontal:'M3 5v14M6 7h9m-3-3 3 3-3 3M6 16h15m-3-3 3 3-3 3',
+    ano:'M3 4h18v16H3zM3 9h18M3 14h18M9 9v11M15 9v11',
+    cascata:'M3 4h4v8H3zM10 9h4v7h-4zM17 13h4v7h-4z',
+    cmv:'M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M8 5l9 5',
     inicio:'M3 3h7v9H3z M14 3h7v5h-7z M3 16h7v5H3z M14 12h7v9h-7z',
     dre:'M5 3h10l4 4v14H5z M14 3v5h5 M9 12h6M9 16h6',
     detalhe:'M4 4h6v4H4z M7 8v11h5M7 12h5 M13 10h7v4h-7z M13 17h7v4h-7z',
@@ -184,7 +190,7 @@
     const ref=state.comparar;
     return ref&&F.periodo(ref)&&monthSortKey(ref)!==monthSortKey(f.label)?foto(ref,[ref]):null;
   }
-  function compararEscolha(f){
+  function compararEscolha(f,automatico=false){
     const ano=telaNoAno(), atual=ano?f.label.split('/')[1]:f.label;
     const origem=f.base==='competencia'?Object.values(state.cfg.demonstrativosCompetencia?.meses||{}):state.records;
     const opcoes=ano?anosComparaveis().map(String):origem.map(r=>r?.label).filter(l=>F.periodo(l));
@@ -192,7 +198,7 @@
     const diferente=l=>ano?l!==atual:monthSortKey(l)!==monthSortKey(atual);
     const lista=[...new Set(opcoes)].filter(diferente).sort((a,b)=>ano?Number(b)-Number(a):monthSortKey(b)-monthSortKey(a));
     if(valor&&diferente(valor)&&!lista.includes(valor))lista.push(valor);
-    return `<label class="vig-compara">${vigIcone('comparar')}Comparar<select id="aCompararPeriodo"><option value="">Sem comparação</option>
+    return `<label class="vig-compara">${vigIcone('comparar')}Comparar<select id="aCompararPeriodo"><option value="">${automatico?(ano?'Ano anterior':'Mês anterior'):'Sem comparação'}</option>
       ${lista.map(l=>`<option value="${esc(l)}" ${valor===l?'selected':''}>${esc(l)}${opcoes.includes(l)?'':' · sem dados'}</option>`).join('')}</select></label>`;
   }
   function avisoReferencia(f,p){
@@ -205,13 +211,13 @@
     if(!p)return '';
     const d=M.comparar(f,p,k);
     if(!d.disponivel)return '<small>Sem base comparável</small>';
-    const ref=`<small>${esc(titulo(p))} · ${esc(br(p.valores[k]))}</small>`;
+    const ref=`<small>${esc(titulo(p))} · ${esc(br(p.valores[k]))} · ${esc(percentual(p,p.valores[k]))}</small>`;
     if(d.delta==null)return ref;
     return ref+`<span class="a-delta ${tom(d.delta)}">${d.delta>0?'+':''}${esc(br(d.delta))}${d.pct==null?'':' · '+esc(pct(d.pct))}</span>`;
   }
-  function metrica(f,p,k,t,sub=''){
+  function metrica(f,p,k,t){
     const v=f.valores[k],tem=M.numero(v)!==null,caixa=f.base==='caixa';
-    const ajuda=tem?sub:!caixa&&k==='variacao'?'Disponível na base Caixa':
+    const ajuda=tem?legendaPeso(f,v):!caixa&&k==='variacao'?'Disponível na base Caixa':
       !caixa&&k==='margemContribuicao'?'Exige separação dos custos':!f.cobertura?'Sem dados no período':'Apuração incompleta';
     const tag=tem?'button':'div',classe=k==='resultado'?' a-destaque':'';
     const detalhe=tem?`<span class="a-ver">${caixa?'Ver composição':'Ver origem'} <span aria-hidden="true">↗</span></span>`:'';
@@ -234,13 +240,13 @@
     }
     return `<details class="vig-ponte"><summary>
       <span class="vig-pintro"><b>${vigIcone('variacao')}Do resultado ao caixa</b><small>Ver movimentos</small></span>
-      <span>Resultado<b>${esc(br(p.resultado))}</b></span>
+      <span>Resultado<b>${esc(br(p.resultado))}${peso(f,p.resultado)}</b></span>
       <span class="vig-operador" aria-hidden="true">+</span>
-      <span>Outros movimentos<b>${esc(br(p.ajuste))}</b></span>
+      <span>Outros movimentos<b>${esc(br(p.ajuste))}${peso(f,p.ajuste)}</b></span>
       <span class="vig-operador" aria-hidden="true">=</span>
-      <span>Variação de caixa<b>${esc(br(p.movimento))}</b></span><i aria-hidden="true"></i>
+      <span>Variação de caixa<b>${esc(br(p.movimento))}${peso(f,p.movimento)}</b></span><i aria-hidden="true"></i>
       </summary><div class="vig-miolo"><p>Estes movimentos entram ou saem do caixa sem compor o resultado gerencial. A variação mostra quanto o caixa mudou durante o período.</p>
-      ${p.parcelas.map(x=>`<div><span>${esc(nomesPonte[x.id])}</span><b class="${tom(x.valor)}">${esc(assinado(x.valor))}</b></div>`).join('')||'<p>Nenhum outro movimento alterou o caixa.</p>'}
+      ${p.parcelas.map(x=>`<div><span>${esc(nomesPonte[x.id])}</span><b class="${tom(x.valor)}">${esc(assinado(x.valor))}${peso(f,x.valor)}</b></div>`).join('')||'<p>Nenhum outro movimento alterou o caixa.</p>'}
       ${go('dfc','Abrir fluxo de caixa →')}</div></details>`;
   }
   function resumoRetrabalho(f){
@@ -251,23 +257,22 @@
     return `<div class="a-rework-resumo">
       <span class="a-badge${r.completa?'':' a-parcial'}">${r.completa?'Cobertura registrada':'Carga incompleta'}</span>
       <strong>${r.registrado==null?'Custo não apurado':esc(br(r.registrado))}</strong>
-      <p>${tipo?tipo+' · ':''}${texto}</p>
-      ${r.estimado!=null?`<small>Estimativa separada · ${esc(br(r.estimado))}</small>`:''}
+      ${peso(f,r.registrado)}<p>${tipo?tipo+' · ':''}${texto}</p>
+      ${r.estimado!=null?`<small>Estimativa separada · ${esc(br(r.estimado))} · ${esc(percentual(f,r.estimado))}</small>`:''}
       <div id="aPCPStatus">${statusPCP()}</div>
       ${go('retrabalho','Analisar retrabalho →')}</div>`;
   }
   function visao(){
     const f=foto(),p=referencia(f),v=f.valores;
-    const m=v.vendas>0&&v.margemContribuicao!=null?pct(v.margemContribuicao/v.vendas*100)+' da receita bruta':'';
     const resultado=f.labels.length>1?'Resultado acumulado':f.base==='caixa'?'Resultado do mês':'Resultado líquido';
     const aviso=!f.cobertura||!f.mesmoEscopo||f.cobertura!==f.esperados||v.resultado==null;
     return `<div class="a-app vig-inicio">${base(f,true)}${contexto(f)}${avisoReferencia(f,p)}
       <div class="a-kpis">
       ${metrica(f,p,'vendas','Receita bruta')}
-      ${metrica(f,p,'margemContribuicao','Margem de contribuição',m)}
-      ${metrica(f,p,'resultado',resultado,'')}
+      ${metrica(f,p,'margemContribuicao','Margem de contribuição')}
+      ${metrica(f,p,'resultado',resultado)}
       ${metrica(f,p,'variacao','Variação de caixa')}</div>
-      ${mostrarPonte(f)}
+      ${blocoCMV(f)}${mostrarPonte(f)}
       ${f.base==='competencia'&&aviso?`<div class="vig-aviso">Confira a apuração por competência para este período. ${btn('Ver apuração','data-a-legado="dre"')}</div>`:''}
       <div class="a-dupla">
       ${painel('Maiores despesas',f.base==='caixa'&&!aviso?listaRanking(f):'<p class="a-muted">'+(f.base==='caixa'?'Confira a cobertura antes de ordenar as despesas.':'O detalhamento por conta está disponível na base Caixa.')+'</p>',f.base==='caixa'?go('detalhe','Explorar contas →'):'','despesas')}
@@ -276,52 +281,154 @@
       ${notas(f)}</div>`;
   }
 
-  function linhas(f){return f.base==='caixa'?[['vendas','Receita bruta',1],['deducoes','Deduções',-1],['receitaLiquida','Receita líquida',1],['variaveis','Custos variáveis',-1],['margemContribuicao','Margem de contribuição',1],['fixas','Despesas fixas',-1],['ebitda','EBITDA de caixa',1],['receitasFinanceiras','Receitas financeiras',1],['despesasFinanceiras','Despesas financeiras',-1],['resultado','Resultado do mês',1]]:[['vendas','Receita bruta',1],['deducoes','Deduções',-1],['receitaLiquida','Receita líquida',1],['custos','Custo dos produtos e serviços vendidos',-1],['bruto','Lucro bruto',1],['despesasVendas','Despesas com vendas',-1],['administrativas','Despesas administrativas',-1],['outrasDespesas','Outras despesas operacionais',-1],['ebitda','EBITDA',1],['resultado','Resultado líquido',1]];}
-  function resultado(){const f=foto(),p=referencia(f),rows=linhas(f),max=Math.max(1,...rows.map(([k])=>Math.abs(f.valores[k]||0))),ms=PT_MON.map(m=>foto(m+'/'+state.periodo.split('/')[1],[m+'/'+state.periodo.split('/')[1]]));
-    const tabela=`<div class="a-table-scroll"><table class="a-table a-anual"><caption>DRE mês a mês · ${esc(state.periodo.split('/')[1])}</caption><thead><tr><th>Rubrica</th>${ms.map(m=>`<th>${esc(m.label.split('/')[0])}${m.parcial?' *':''}</th>`).join('')}</tr></thead><tbody>${rows.map(([k,t])=>`<tr><th><button data-a-rubrica="${k}">${esc(t)}</button></th>${ms.map(m=>`<td><button data-a-mes-rubrica="${esc(m.label)}|${k}" aria-label="${esc(t+' em '+m.label)}">${esc(br(m.valores[k]))}</button></td>`).join('')}</tr>`).join('')}</tbody></table></div><p class="a-muted">* Mês parcial. Ausência de apuração aparece como “—”.</p>`;
-    return `<div class="a-app">${base(f)}${contexto(f)}<div class="a-toolbar"><div class="a-segment" aria-label="Visualização">${['cascata','ano'].map(m=>btn(m==='cascata'?'Cascata e comparação':'Tabela anual',`data-a-dre-modo="${m}" aria-pressed="${ui.modoDRE===m}"`)).join('')}</div>${compararEscolha(f)}</div>${ui.modoDRE==='ano'?painel('Resultado ao longo do ano',tabela):painel('Do faturamento ao resultado',`<p class="a-muted">${esc(titulo(f))}${p?' comparado a '+esc(titulo(p))+(f.parcial||p.parcial?' · período parcial, só valores':''):''}</p><div class="a-cascata">${rows.map(([k,t,s])=>{const v=f.valores[k],d=p?M.comparar(f,p,k):null;return `<button data-a-rubrica="${k}" class="a-cascata-linha ${['resultado','margemContribuicao','receitaLiquida','ebitda','bruto'].includes(k)?'a-subtotal':''}"><span>${s<0?'−':'='} ${esc(t)}</span><span class="a-bar"><i class="${s<0?'a-bar-custo':v<0?'a-bar-custo':''}" style="--largura:${Math.abs(v||0)/max*100}%"></i></span><strong class="${k==='resultado'?tom(v):''}">${esc(br(v))}</strong><small>${p?esc(br(p.valores[k])):''}<em>${d?.delta!=null?esc(br(d.delta))+(d.pct!=null?' · '+esc(pct(d.pct)):''):p&&!d.disponivel?'Sem comparação':''}</em></small><span aria-hidden="true">↗</span></button>`;}).join('')}</div>`)}${painel('Explorar a origem',`<div class="a-atalhos">${go('detalhe','Contas e lançamentos →')}${go('retrabalho','Custos de retrabalho →')}${btn('Apuração e revisões por competência','data-a-legado="dre"')}</div>`)}${notas(f)}</div>`;
+  function linhas(f){return f.base==='caixa'?[['vendas','Receita bruta',1],['deducoes','Deduções',-1],['receitaLiquida','Receita líquida',1],['variaveis','Custos variáveis',-1],['margemContribuicao','Margem de contribuição',1],['fixas','Despesas fixas',-1],['ebitda','EBITDA de caixa',1],['receitasFinanceiras','Receitas financeiras',1],['despesasFinanceiras','Despesas financeiras',-1],['resultado','Resultado do período',1]]:[['vendas','Receita bruta',1],['deducoes','Deduções',-1],['receitaLiquida','Receita líquida',1],['custos','Custo total das vendas',-1],['cmv','CMV · já incluído nos custos',0],['bruto','Lucro bruto',1],['despesasVendas','Despesas com vendas',-1],['administrativas','Despesas administrativas',-1],['outrasDespesas','Outras despesas operacionais',-1],['ebitda','EBITDA',1],['resultado','Resultado líquido',1]];}
+  const modos={cascata:'Cascata e comparação',ano:'Tabela anual',vertical:'Análise vertical',horizontal:'Análise horizontal'};
+  const percentual=(f,v)=>pct(M.participacao(v,f.valores.vendas));
+  const peso=(f,v)=>M.numero(v)==null?'':`<small class="av-peso" title="Participação na receita bruta do período">${esc(percentual(f,v))}</small>`;
+  const legendaPeso=(f,v)=>M.numero(v)==null?'':f.valores.vendas>0?percentual(f,v)+' da receita bruta':'Sem receita bruta positiva';
+  const pp=v=>mudanca(v).replace('%',' p.p.');
+  const mudanca=v=>(exibido(v)>0?'+':'')+pct(v);
+  const subtotal=k=>['resultado','margemContribuicao','receitaLiquida','ebitda','bruto'].includes(k);
+  const anoDe=f=>f.label.split('/')[1];
+  const fotoMes=l=>foto(l,[l]);
+  const mesesDoAno=f=>PT_MON.map(m=>fotoMes(m+'/'+anoDe(f)));
+  function referenciaDRE(f){
+    const escolhida=referencia(f);
+    if(escolhida||ui.modoDRE!=='horizontal')return escolhida;
+    const ls=f.labels.map(l=>M.deslocar(l,telaNoAno()?-12:-1));
+    return foto(ls.at(-1),ls);
   }
+  function blocoCMV(f){
+    const comp=f.base==='competencia'?f:M.fotografia(state.records,state.cfg,f.label,'competencia',f.labels);
+    const v=comp.valores.cmv,n=comp.itens.filter(i=>i.valores.cmv!=null).length;
+    const empresa=comp.itens.find(i=>i.comp)?.comp.company;
+    const estado=!comp.mesmoEscopo?'Empresas diferentes':v!=null?br(v):n?n+' de '+comp.esperados+' meses':'Não informado';
+    const resumo=v==null?'Ver apuração':legendaPeso(comp,v)+(comp.parcial?' · parcial':'');
+    return `<details class="av-cmv"><summary><span>${vigIcone('cmv')}<span><b>CMV</b> · Custo das mercadorias vendidas</span></span>
+      <span class="av-origem">Competência · ${esc(titulo(comp))}</span>
+      <strong>${esc(estado)}</strong><span class="av-origem">${esc(resumo)}</span></summary>
+      <div class="av-cmv-corpo"><p>O CMV detalha a parcela de mercadorias para revenda incluída nos custos. Ele não reduz o resultado uma segunda vez. O percentual usa a receita bruta por competência.${empresa&&comp.mesmoEscopo?' Empresa · '+esc(empresa)+'.':''}</p>
+      ${v==null?'<p>Para apurar, informe o CMV de cada mês na competência. Compras pagas e materiais de produção ficam separados.</p>':''}
+      ${comp.itens.map(i=>`<div><b>${esc(i.label)}</b><span>${esc(br(i.valores.cmv))}</span><span>${esc(percentual(i,i.valores.cmv))}</span>${state.permissoes?.admin?btn(i.valores.cmv==null?'Informar CMV':'Revisar CMV',`data-a-cmv="${esc(i.label)}" aria-label="${i.valores.cmv==null?'Informar CMV':'Revisar CMV'} de ${esc(i.label)}"`):'<span>'+esc(i.comp?.fonte||'Sem apuração')+'</span>'}</div>`).join('')}
+      </div></details>`;
+  }
+  function botaoRubrica(k,t){
+    const attr=`data-a-rubrica="${k}"`;
+    return `<button type="button" ${attr}>${esc(t)}</button>`;
+  }
+  function leituraDRE(f,p,k){
+    const a=M.analisar(f,p,k);
+    const dif=k==='cmv'?'av-parcela':subtotal(k)?'av-subtotal':'';
+    return {...a,dif,classe:exibido(a.horizontal)>0?'av-sobe':exibido(a.horizontal)<0?'av-desce':''};
+  }
+  function matrizDRE(f,p,rows,modo){
+    const anual=modo==='ano',av=modo==='vertical',ah=modo==='horizontal';
+    const pares=mesesDoAno(f).map(m=>[m,ah?fotoMes(m.label.split('/')[0]+'/'+anoDe(p)):null]);
+    const legenda=anual?'Valores em reais e participação na receita bruta do mês.':av?'Cada mês usa a própria receita bruta como 100%.':'Cada mês de '+anoDe(f)+' comparado ao mesmo mês de '+anoDe(p)+'. A segunda linha mostra a diferença em reais.';
+    const saltos=`<div class="av-saltos" hidden>${btn('← Jan','data-a-salto="inicio" aria-label="Ir para janeiro"')}${btn('Dez →','data-a-salto="fim" aria-label="Ir para dezembro"')}</div>`;
+    const tituloMatriz=anual?'Resultado ao longo do ano':av?'Participação mês a mês':'Variação mês a mês';
+    const celula=(k,t,m,r)=>{
+      const a=leituraDRE(m,r,k);
+      const principal=anual?br(a.valor):av?pct(a.vertical):mudanca(a.horizontal);
+      const segundo=anual?pct(a.vertical):av?br(a.valor):a.delta==null?(m.parcial||r.parcial?'Parcial':'—'):assinado(a.delta);
+      const detalhe=ah?`${m.label} · ${br(a.valor)} / ${r.label} · ${br(a.referencia)}`:m.label;
+      const dica=t+' · '+detalhe+' · '+principal+' · '+segundo;
+      return `<td><button data-a-mes-rubrica="${esc(m.label)}|${k}" aria-label="${esc(dica)}" title="${esc(dica)}">
+        <span class="${ah?a.classe:''}">${esc(principal)}</span>${a.valor==null&&!ah?'':`<small>${esc(segundo)}</small>`}</button></td>`;
+    };
+    return painel(tituloMatriz,`<div class="a-table-scroll av-scroll" tabindex="0" role="region" aria-label="${tituloMatriz}"><table class="a-table a-anual av-tabela">
+      <caption>${esc(anoDe(f))} · ${esc(legenda)}</caption><thead><tr><th scope="col">Rubrica</th>
+      ${pares.map(([m,r])=>`<th scope="col">${esc(m.label.split('/')[0])}${m.parcial||r?.parcial?' *':''}</th>`).join('')}</tr></thead>
+      <tbody>${rows.map(([k,t])=>`<tr class="${k==='cmv'?'av-parcela':subtotal(k)?'av-subtotal':''}"><th scope="row">${botaoRubrica(k,t)}</th>${pares.map(([m,r])=>celula(k,t,m,r)).join('')}</tr>`).join('')}</tbody>
+      </table></div><p class="a-muted">* Mês parcial. ${ah?'Variações exigem dois meses completos e compatíveis. ':''}Selecione um valor para ver a origem naquele mês.</p>`,saltos,modo);
+  }
+  function quadroDRE(f,p,rows,modo){
+    const vertical=modo==='vertical';
+    const info=vertical?'Cada valor é dividido pela receita bruta do próprio período.'+(p?' A diferença é dada em pontos percentuais.':''):
+      'Quanto cada valor mudou em relação à referência. Sob cada valor, veja o peso na receita bruta. A variação percentual exige referência positiva.';
+    const colunas=vertical?[titulo(f),'% da receita',...(p?[titulo(p),'% da receita','Diferença (p.p.)']:[])]:[titulo(p),titulo(f),'Variação R$','Variação %'];
+    const corpo=rows.map(([k,t])=>{
+      const a=leituraDRE(f,p,k);
+      const medida=`<span class="av-medida"><i aria-hidden="true" style="--av:${Math.min(100,Math.abs(a.vertical||0))}%"></i><b>${esc(pct(a.vertical))}</b></span>`;
+      const dados=vertical?[esc(br(a.valor)),medida,...(p?[esc(br(a.referencia)),esc(pct(a.verticalAnterior)),esc(pp(a.pontos))]:[])]:
+        [esc(br(a.referencia))+peso(p,a.referencia),esc(br(a.valor))+peso(f,a.valor),esc(a.delta==null?'—':assinado(a.delta)),`<b class="${a.classe}">${esc(mudanca(a.horizontal))}</b>`];
+      const linha=dados.map((v,i)=>`<td data-coluna="${esc(colunas[i])}">${v}</td>`).join('');
+      return `<tr class="${a.dif}"><th scope="row">${botaoRubrica(k,t)}</th>${linha}</tr>`;
+    }).join('');
+    const aviso=p&&(f.parcial||p.parcial)?'Período parcial. A diferença só aparece com dois períodos completos.':
+      p&&!p.cobertura?'Sem dados na referência. Escolha outro período em Comparar.':'';
+    return painel(vertical?'Peso na receita bruta':'Variação entre períodos',`<p class="a-muted av-info">${esc(info)}</p>
+      ${aviso?`<p class="a-badge a-parcial">${esc(aviso)}</p>`:''}
+      <div class="a-table-scroll av-scroll" tabindex="0" role="region" aria-label="${modos[modo]}"><table class="a-table av-tabela av-periodo ${vertical?'av-vertical':'av-horizontal'}">
+      <thead><tr><th scope="col">Rubrica</th>${colunas.map(c=>`<th scope="col">${esc(c)}</th>`).join('')}</tr></thead>
+      <tbody>${corpo}</tbody></table></div>`,'',modo);
+  }
+  function resultado(){
+    const f=foto(),p=referenciaDRE(f),modo=ui.modoDRE,rows=linhas(f);
+    const seletor=`<div class="a-toolbar av-modos"><div class="a-segment" role="group" aria-label="Visualização">${Object.entries(modos).map(([id,nome])=>`<button type="button" class="a-button" data-a-dre-modo="${id}" aria-pressed="${modo===id}">${vigIcone(id)}${nome}</button>`).join('')}</div>${compararEscolha(f,modo==='horizontal')}</div>`;
+    let corpo;
+    if(modo==='ano')corpo=matrizDRE(f,p,rows,modo);
+    else if(modo==='vertical'||modo==='horizontal'){
+      const quadro=quadroDRE(f,p,rows,modo),matriz=telaNoAno()?matrizDRE(f,p,rows,modo):'';
+      corpo=modo==='horizontal'&&(f.parcial||p.parcial)?matriz+quadro:quadro+matriz;
+    }else{
+      const max=Math.max(1,...rows.map(([k])=>Math.abs(f.valores[k]||0)));
+      corpo=painel('Do faturamento ao resultado',`<p class="a-muted">${esc(titulo(f))}${p?' comparado a '+esc(titulo(p))+(f.parcial||p.parcial?' · período parcial, sem variação':''):''} · % da receita bruta</p>
+        <div class="a-cascata">${rows.map(([k,t,s])=>{
+          const v=f.valores[k],d=p?M.comparar(f,p,k):null;
+          return `<button data-a-rubrica="${k}" class="a-cascata-linha ${subtotal(k)?'a-subtotal':k==='cmv'?'av-parcela':''}">
+            <span>${s<0?'−':s===0?'↳':'='} ${esc(t)}</span><span class="a-bar"><i class="${s<0||v<0?'a-bar-custo':''}" style="--largura:${Math.abs(v||0)/max*100}%"></i></span>
+            <strong class="${k==='resultado'?tom(v):''}">${esc(br(v))}${peso(f,v)}</strong><small>${p?esc(br(p.valores[k]))+peso(p,p.valores[k]):''}
+            <em>${d?.delta!=null?'Δ '+esc(br(d.delta))+(d.pct!=null?' · '+esc(pct(d.pct)):''):p&&!d.disponivel?'Sem comparação':''}</em></small><span aria-hidden="true">↗</span></button>`;
+        }).join('')}</div>`);
+    }
+    return `<div class="a-app">${base(f)}${contexto(f)}${blocoCMV(f)}${seletor}${corpo}${painel('Explorar a origem',`<div class="a-atalhos">${go('detalhe','Contas e lançamentos →')}${go('retrabalho','Custos de retrabalho →')}${btn('Apuração e revisões por competência','data-a-legado="dre"')}</div>`)}${notas(f)}</div>`;
+  }
+
   function contas(){const f=foto(),favor=favoritos(),catalogo=PlanoContas.catalogo(state.records,state.periodo.split('/')[1],state.periodo),tree=PlanoContas.arvore(catalogo,catalogo),values=new Map(f.cells.map(c=>[c.code,c]));
     const matches=c=>(!ui.busca||M.normal(c.code+' '+c.name+' '+(c.mubisys?.codigos||[]).join(' ')).includes(M.normal(ui.busca)))&&(ui.tipo==='todos'||nomeTipo(c,f)===ui.tipo)&&(!ui.favoritas||favor.has(c.code));
     const visivel=n=>matches(n)||n.children.some(visivel),search=!!ui.busca||ui.tipo!=='todos'||ui.favoritas;
     function row(n,depth=0){if(!visivel(n))return '';const v=values.get(n.code)?.value??null,has=n.children.length>0,open=search||ui.abertos.has(n.code),parent=values.get(n.code.slice(0,n.code.lastIndexOf('.')))?.value,receita=f.valores.vendas;
-      return `<tr><td><div class="a-conta-nome" style="--nivel:${depth}">${has?`<button class="a-expand" data-a-expand="${esc(n.code)}" aria-expanded="${open}" aria-label="${open?'Recolher':'Expandir'} ${esc(n.name)}">${open?'⌄':'›'}</button>`:'<span class="a-expand"></span>'}<button data-a-conta="${esc(n.code)}"><small>${esc(n.code)}</small><b>${esc(n.name)}</b></button></div></td><td><span class="a-badge">${esc(nomeTipo(n,f))}</span></td><td class="a-num">${esc(br(v))}</td><td class="a-num">${parent?esc(pct(v==null?null:v/parent*100)):'—'}</td><td class="a-num">${receita>0?esc(pct(v==null?null:v/receita*100)):'—'}</td><td>${v==null?'Sem carga':v===0?'Sem movimento':'Com movimento'}</td><td><button data-a-favorito="${esc(n.code)}" aria-pressed="${favor.has(n.code)}" aria-label="Monitorar ${esc(n.name)}">${favor.has(n.code)?'★':'☆'}</button></td><td><button data-a-conta="${esc(n.code)}" aria-label="Detalhar ${esc(n.name)}">Detalhar ↗</button></td></tr>${has&&open?n.children.map(c=>row(c,depth+1)).join(''):''}`;
+      return `<tr><td><div class="a-conta-nome" style="--nivel:${depth}">${has?`<button class="a-expand" data-a-expand="${esc(n.code)}" aria-expanded="${open}" aria-label="${open?'Recolher':'Expandir'} ${esc(n.name)}">${open?'⌄':'›'}</button>`:'<span class="a-expand"></span>'}<button data-a-conta="${esc(n.code)}"><small>${esc(n.code)}</small><b>${esc(n.name)}</b></button></div></td><td><span class="a-badge">${esc(nomeTipo(n,f))}</span></td><td class="a-num">${esc(br(v))}</td><td class="a-num">${esc(pct(M.participacao(v,parent)))}</td><td class="a-num">${esc(pct(M.participacao(v,receita)))}</td><td>${v==null?'Sem carga':v===0?'Sem movimento':'Com movimento'}</td><td><button data-a-favorito="${esc(n.code)}" aria-pressed="${favor.has(n.code)}" aria-label="Monitorar ${esc(n.name)}">${favor.has(n.code)?'★':'☆'}</button></td><td><button data-a-conta="${esc(n.code)}" aria-label="Detalhar ${esc(n.name)}">Detalhar ↗</button></td></tr>${has&&open?n.children.map(c=>row(c,depth+1)).join(''):''}`;
     }
-    const body=f.base==='competencia'?vazio('A competência ainda não tem razão por conta','A apuração disponível é por rubrica. Para preservar os números, as contas de caixa não são exibidas como competência.',btn('Consultar contas de Caixa','data-a-base="caixa"')):tree.some(visivel)?`<div class="a-table-scroll"><table class="a-table a-contas"><caption>Plano de Contas · ${esc(titulo(f))}</caption><thead><tr><th>Conta e hierarquia</th><th>Tipo</th><th>Valor no período</th><th>% grupo pai</th><th>% receita</th><th>Movimento</th><th>Monitorar</th><th>Detalhe</th></tr></thead><tbody>${tree.map(n=>row(n)).join('')}</tbody></table></div>`:vazio('Nenhuma conta encontrada','Tente outro nome, código ou filtro.');
+    const body=f.base==='competencia'?vazio('A competência ainda não tem razão por conta','A apuração disponível é por rubrica. Para preservar os números, as contas de caixa não são exibidas como competência.',btn('Consultar contas de Caixa','data-a-base="caixa"')):tree.some(visivel)?`<div class="a-table-scroll"><table class="a-table a-contas"><caption>Plano de Contas · ${esc(titulo(f))}</caption><thead><tr><th>Conta e hierarquia</th><th>Tipo</th><th>Valor no período</th><th>% grupo pai</th><th>% receita bruta</th><th>Movimento</th><th>Monitorar</th><th>Detalhe</th></tr></thead><tbody>${tree.map(n=>row(n)).join('')}</tbody></table></div>`:vazio('Nenhuma conta encontrada','Tente outro nome, código ou filtro.');
     return `<div class="a-app">${base(f)}${contexto(f)}<div class="a-filtros"><label class="a-busca">Buscar conta<input id="aBuscaConta" type="search" placeholder="Nome ou código da conta" value="${esc(ui.busca)}"></label><label>Tipo<select id="aTipoConta">${['todos','Receita','Dedução','Custo variável','Despesa fixa','Financeiro','Outros movimentos'].map(t=>`<option ${ui.tipo===t?'selected':''}>${esc(t)}</option>`).join('')}</select></label>${btn('★ Monitoradas',`data-a-so-favoritas aria-pressed="${ui.favoritas}"`)}${btn('Expandir tudo','data-a-expandir-todas')}${btn('Recolher','data-a-recolher')}</div>${painel('Plano de Contas',body)}${notas(f)}</div>`;
   }
-  function tabelaMovimentos(rows){return rows.length?`<div class="a-table-scroll"><table class="a-table"><thead><tr><th>Data / título</th><th>Empresa / contraparte</th><th>Conta</th><th>Valor</th><th>O.S.</th></tr></thead><tbody>${rows.slice(0,200).map(e=>`<tr><td>${esc(dt(e.data))}<small>${esc(e.tituloId||'Título sem ID')} · ${esc(e.pagamentoId||'Pagamento sem ID')}</small></td><td>${esc(e.empresa||'Não informada')}<small>${esc(e.cliente||e.fornecedor||'Contraparte não informada')}</small></td><td>${esc(e.contaGerencial||'Sem vínculo gerencial')}</td><td class="a-num">${esc(br(e.valor))}</td><td>${(e.ordensServico||[]).map(os=>`<button data-a-os="${esc(os)}">${esc(os)} ↗</button>`).join(' ')||'Sem vínculo'}</td></tr>`).join('')}</tbody></table></div>${rows.length>200?'<p>Primeiros 200 movimentos. Use o CSV para consultar a lista completa.</p>':''}`:'<p class="a-muted">A carga deste período não contém movimentos vinculados a esta seleção.</p>';}
-  function historicoHTML(code){const h=M.historico(state.records,code,state.periodo,12),max=Math.max(1,...h.map(x=>Math.abs(x.valor||0)));return `<div class="a-historico" role="img" aria-label="Histórico de doze meses, detalhado na tabela abaixo">${h.map(x=>`<div title="${esc(x.label+': '+br(x.valor))}"><i class="${x.parcial?'a-hist-parcial':''}" style="--altura:${Math.abs(x.valor||0)/max*100}%"></i><small>${esc(x.label.split('/')[0])}</small></div>`).join('')}</div><div class="a-table-scroll"><table class="a-table"><thead><tr><th>Mês</th><th>Nome registrado</th><th>Valor</th><th>Situação</th></tr></thead><tbody>${h.map(x=>`<tr><td>${esc(x.label)}</td><td>${esc(x.nome||'Sem registro')}</td><td>${esc(br(x.valor))}</td><td>${x.parcial?'Parcial':x.valor==null?'Sem carga':'Disponível'}</td></tr>`).join('')}</tbody></table></div>`;}
+  function tabelaMovimentos(rows,f){return rows.length?`<div class="a-table-scroll"><table class="a-table"><thead><tr><th>Data / título</th><th>Empresa / contraparte</th><th>Conta</th><th>Valor</th><th>O.S.</th></tr></thead><tbody>${rows.slice(0,200).map(e=>`<tr><td>${esc(dt(e.data))}<small>${esc(e.tituloId||'Título sem ID')} · ${esc(e.pagamentoId||'Pagamento sem ID')}</small></td><td>${esc(e.empresa||'Não informada')}<small>${esc(e.cliente||e.fornecedor||'Contraparte não informada')}</small></td><td>${esc(e.contaGerencial||'Sem vínculo gerencial')}</td><td class="a-num">${esc(br(e.valor))}${peso(f,e.valor)}</td><td>${(e.ordensServico||[]).map(os=>`<button data-a-os="${esc(os)}">${esc(os)} ↗</button>`).join(' ')||'Sem vínculo'}</td></tr>`).join('')}</tbody></table></div>${rows.length>200?'<p>Primeiros 200 movimentos. Use o CSV para consultar a lista completa.</p>':''}`:'<p class="a-muted">A carga deste período não contém movimentos vinculados a esta seleção.</p>';}
+  function historicoHTML(code){const h=M.historico(state.records,code,state.periodo,12),max=Math.max(1,...h.map(x=>Math.abs(x.valor||0)));return `<div class="a-historico" role="img" aria-label="Histórico de doze meses, detalhado na tabela abaixo">${h.map(x=>`<div title="${esc(x.label+': '+br(x.valor))}"><i class="${x.parcial?'a-hist-parcial':''}" style="--altura:${Math.abs(x.valor||0)/max*100}%"></i><small>${esc(x.label.split('/')[0])}</small></div>`).join('')}</div><div class="a-table-scroll"><table class="a-table"><thead><tr><th>Mês</th><th>Nome registrado</th><th>Valor</th><th>Situação</th></tr></thead><tbody>${h.map(x=>`<tr><td>${esc(x.label)}</td><td>${esc(x.nome||'Sem registro')}</td><td>${esc(br(x.valor))}${peso(fotoMes(x.label),x.valor)}</td><td>${x.parcial?'Parcial':x.valor==null?'Sem carga':'Disponível'}</td></tr>`).join('')}</tbody></table></div>`;}
   function abrir(tipo,id,add=true){
     if(add){ui.pilha.push({tipo,id});if(!ui.foco)ui.foco=document.activeElement;}const f=ui.detalheFoto||foto();let title='',html='';
-    if(tipo==='rubrica'){
+    if(tipo==='rubrica'&&id==='cmv'){
+      title='CMV · Custo das mercadorias vendidas';
+      html=blocoCMV(f).replace('<details ','<details open ');
+    }else if(tipo==='rubrica'){
       title=id==='variacao'?'Variação de caixa':linhas(f).find(([k])=>k===id)?.[1]||id;const rows=M.composicao(f,id),total=f.valores[id];
-      html=`<div class="a-detail-total"><span>${esc(titulo(f))} · ${f.base==='caixa'?'Caixa':'Competência'}</span><strong>${esc(br(total))}</strong></div>${f.base==='caixa'?`<p>Composição líquida da rubrica. Valores negativos reduzem o total; resíduos das contas pai permanecem identificados.</p><div class="a-composicao">${rows.map(r=>`<button data-a-conta="${esc(r.code)}"><span><small>${esc(r.code)}${r.residuo?' · parcela própria da conta pai':''}</small>${esc(r.name)}</span><b class="${tom(r.valor)}">${esc(br(r.valor))} ↗</b></button>`).join('')||'<p>Não há composição disponível.</p>'}</div>`:'<p>A origem desta apuração é por rubrica; o cache não contém rateio para contas ou lançamentos.</p>'}`;
+      html=`<div class="a-detail-total"><span>${esc(titulo(f))} · ${f.base==='caixa'?'Caixa':'Competência'}</span><strong>${esc(br(total))}</strong>${peso(f,total)}</div>${f.base==='caixa'?`<p>Composição líquida da rubrica. Valores negativos reduzem o total; resíduos das contas pai permanecem identificados.</p><div class="a-composicao">${rows.map(r=>`<button data-a-conta="${esc(r.code)}"><span><small>${esc(r.code)}${r.residuo?' · parcela própria da conta pai':''}</small>${esc(r.name)}</span><b class="${tom(r.valor)}">${esc(br(r.valor))} ↗${peso(f,r.valor)}</b></button>`).join('')||'<p>Não há composição disponível.</p>'}</div>`:'<p>A origem desta apuração é por rubrica; o cache não contém rateio para contas ou lançamentos.</p>'}`;
     }else if(tipo==='conta'){
       const c=f.cells.find(c=>c.code===id)||PlanoContas.catalogo(state.records,state.periodo.split('/')[1],state.periodo).find(c=>c.code===id),p=c?.parent&&f.cells.find(x=>x.code===c.parent),mov=M.movimentos(f,id),re=M.retrabalhos(fontesRetrabalho(),f.labels).itens.filter(r=>r.contas.some(x=>x===id||x.startsWith(id+'.')));
-      title=(c?.code||id)+' · '+(c?.name||'Conta');html=`<div class="a-detail-total"><span>${esc(p?'Grupo pai: '+p.name:'Conta raiz')} · ${esc(titulo(f))}</span><strong>${esc(br(c?.value))}</strong></div><div class="a-atalhos">${btn('Lançamentos ('+mov.length+')','data-a-detail-tab="movimentos"')}${btn('Histórico de 12 meses','data-a-detail-tab="historico"')}${btn('Retrabalhos ('+re.length+')','data-a-detail-tab="retrabalhos"')}${btn('↓ Movimentos CSV',`data-a-export-conta="${esc(id)}"`)}</div><section id="aTabMovimentos"><h3>Lançamentos vinculados</h3>${tabelaMovimentos(mov)}</section><section id="aTabHistorico" hidden><h3>Histórico da conta</h3>${historicoHTML(id)}</section><section id="aTabRetrabalhos" hidden><h3>Retrabalhos associados</h3>${re.length?re.map((r)=>btn('O.S. '+r.osNumero+' · '+r.cliente,`data-a-retrabalho="${esc(r.key)}"`)).join(''):'<p>Nenhum vínculo explícito disponível na carga.</p>'}</section>`;
-      const ref=referencia(f);
+      title=(c?.code||id)+' · '+(c?.name||'Conta');html=`<div class="a-detail-total"><span>${esc(p?'Grupo pai: '+p.name:'Conta raiz')} · ${esc(titulo(f))}</span><strong>${esc(br(c?.value))}</strong>${peso(f,c?.value)}</div><div class="a-atalhos">${btn('Lançamentos ('+mov.length+')','data-a-detail-tab="movimentos"')}${btn('Histórico de 12 meses','data-a-detail-tab="historico"')}${btn('Retrabalhos ('+re.length+')','data-a-detail-tab="retrabalhos"')}${btn('↓ Movimentos CSV',`data-a-export-conta="${esc(id)}"`)}</div><section id="aTabMovimentos"><h3>Lançamentos vinculados</h3>${tabelaMovimentos(mov,f)}</section><section id="aTabHistorico" hidden><h3>Histórico da conta</h3>${historicoHTML(id)}</section><section id="aTabRetrabalhos" hidden><h3>Retrabalhos associados</h3>${re.length?re.map((r)=>btn('O.S. '+r.osNumero+' · '+r.cliente,`data-a-retrabalho="${esc(r.key)}"`)).join(''):'<p>Nenhum vínculo explícito disponível na carga.</p>'}</section>`;
+      const ref=state.view==='dre'?referenciaDRE(f):referencia(f);
       if(ref){
         const comp=M.compararConta(f,ref,id);
-        const resumo=comp.disponivel?esc(titulo(ref))+' · '+esc(br(comp.anterior))+(comp.delta!=null?' · diferença de '+esc(br(comp.delta))+(comp.pct==null?'':' · '+esc(pct(comp.pct))):' · período parcial'):'Sem base comparável';
+        const resumo=comp.disponivel?esc(titulo(ref))+' · '+esc(br(comp.anterior))+' · '+esc(percentual(ref,comp.anterior))+(comp.delta!=null?' · diferença de '+esc(br(comp.delta))+(comp.pct==null?'':' · '+esc(pct(comp.pct))):' · período parcial'):'Sem base comparável';
         html=html.replace('<div class="a-atalhos">',`<p class="a-muted">${resumo}</p><div class="a-atalhos">`);
       }
       html+=`<h3>Atalhos da conta</h3><div class="a-atalhos">${btn('Abrir no Plano de Contas',`data-a-plano="${esc(id)}"`)}${re.slice(0,6).map(r=>btn('Retrabalho · O.S. '+r.osNumero,`data-a-retrabalho="${esc(r.key)}"`)).join('')}</div>`;
     }else if(tipo==='os'){
       title='O.S. '+id;const mov=f.itens.flatMap(i=>i.reg?.eventos||[]).filter(e=>(e.ordensServico||[]).map(String).includes(String(id))),re=M.retrabalhos(fontesRetrabalho(),f.labels).itens.filter(r=>r.osNumero===String(id)||String(r.osId)===String(id));
-      html=`<p>Vínculos presentes no cache de ${esc(titulo(f))}. A O.S. completa permanece no PCP/Mubisys.</p>${tabelaMovimentos(mov)}<h3>Retrabalhos identificados</h3>${re.map(r=>btn(r.id+' · '+br(r.custoRegistrado),`data-a-retrabalho="${esc(r.key)}"`)).join('')||'<p>Sem vínculo de retrabalho disponível.</p>'}`;
+      html=`<p>Vínculos presentes no cache de ${esc(titulo(f))}. A O.S. completa permanece no PCP/Mubisys.</p>${tabelaMovimentos(mov,f)}<h3>Retrabalhos identificados</h3>${re.map(r=>btn(r.id+' · '+br(r.custoRegistrado)+' · '+percentual(f,r.custoRegistrado),`data-a-retrabalho="${esc(r.key)}"`)).join('')||'<p>Sem vínculo de retrabalho disponível.</p>'}`;
     }else if(tipo==='retrabalho'){
       const r=M.retrabalhos(fontesRetrabalho(),f.labels).itens.find(r=>r.key===id);if(!r)return;title='Retrabalho · O.S. '+r.osNumero;
       const movimentos=f.itens.flatMap(i=>i.reg?.eventos||[]).filter(e=>e.empresa===r.empresa&&r.movimentosIds.includes(String(e.pagamentoId)));
-      html=`<div class="a-detail-total"><span>${esc(r.cliente)} · ${esc(dt(r.data))}</span><strong>${esc(br(r.custoRegistrado))}</strong><small>Custo registrado${r.custoEstimado!=null?' · estimativa separada '+esc(br(r.custoEstimado)):''}</small></div><dl class="a-dl"><dt>Motivo</dt><dd>${esc(r.motivo)}</dd><dt>Status</dt><dd>${esc(r.status)}</dd><dt>Serviço</dt><dd>${esc(r.servico)}</dd><dt>Empresa</dt><dd>${esc(r.empresa)}</dd><dt>Tratamento no resultado</dt><dd>${r.incluidoDRE?'Marcado na carga como já incluído na DRE':'Impacto contábil ainda não vinculado'}</dd></dl><h3>Contas impactadas</h3>${r.contas.map(c=>btn(c,`data-a-conta="${esc(c)}"`)).join('')||'<p>Sem vínculo de conta na carga.</p>'}<h3>Lançamentos relacionados por ID e empresa</h3>${tabelaMovimentos(movimentos)}`;
+      html=`<div class="a-detail-total"><span>${esc(r.cliente)} · ${esc(dt(r.data))}</span><strong>${esc(br(r.custoRegistrado))}</strong>${peso(f,r.custoRegistrado)}<small>Custo registrado${r.custoEstimado!=null?' · estimativa separada '+esc(br(r.custoEstimado))+' · '+esc(percentual(f,r.custoEstimado)):''}</small></div><dl class="a-dl"><dt>Motivo</dt><dd>${esc(r.motivo)}</dd><dt>Status</dt><dd>${esc(r.status)}</dd><dt>Serviço</dt><dd>${esc(r.servico)}</dd><dt>Empresa</dt><dd>${esc(r.empresa)}</dd><dt>Tratamento no resultado</dt><dd>${r.incluidoDRE?'Marcado na carga como já incluído na DRE':'Impacto contábil ainda não vinculado'}</dd></dl><h3>Contas impactadas</h3>${r.contas.map(c=>btn(c,`data-a-conta="${esc(c)}"`)).join('')||'<p>Sem vínculo de conta na carga.</p>'}<h3>Lançamentos relacionados por ID e empresa</h3>${tabelaMovimentos(movimentos,f)}`;
     }
     dialog(title,`<div class="a-app a-detail">${ui.pilha.length>1?btn('← Voltar ao detalhe anterior','data-a-detail-back'):''}${html}</div>`);$$('detailDialog').classList.add('a-drawer');$$('detailTitle').tabIndex=-1;$$('detailTitle').focus();
   }
   function filtrarRetrabalho(re){return re.itens.filter(r=>(!ui.reBusca||M.normal([r.osNumero,r.motivo].join(' ')).includes(M.normal(ui.reBusca)))&&(!ui.reCliente||r.cliente===ui.reCliente)&&(!ui.reServico||r.servico===ui.reServico)&&(!ui.reConta||r.contas.some(c=>c===ui.reConta||c.startsWith(ui.reConta+'.'))));}
-  function retrabalho(){const f=foto(),re=M.retrabalhos(fontesRetrabalho(),f.labels),rows=filtrarRetrabalho(re),total=M.soma(rows.filter(r=>r.custoRegistrado!=null).map(r=>r.custoRegistrado)),ranking=new Map();for(const r of rows){const a=ranking.get(r.cliente)||{n:0,c:0};a.n++;if(r.custoRegistrado!=null)a.c+=Math.round(r.custoRegistrado*100);ranking.set(r.cliente,a);}const options=(rs,v)=>'<option value="">Todos</option>'+[...new Set(rs)].sort().map(s=>`<option value="${esc(s)}" ${v===s?'selected':''}>${esc(s)}</option>`).join('');
-    return `<div class="a-app">${contexto(f)}<div class="a-toolbar"><span class="a-badge">${re.completa?'Cobertura registrada':'Carga incompleta'}</span><div class="a-export">${btn('↓ CSV','data-a-export="csv"')}${btn('↓ PDF','data-a-export="pdf"')}</div></div><div class="a-kpis a-kpis-tres"><div class="a-metrica"><span>Custo registrado identificado</span><strong>${esc(br(re.registrado))}</strong><small>${re.completa?'Período coberto':'Subtotal disponível; não é o total comprovado do mês'}</small></div><div class="a-metrica"><span>Estimativa separada</span><strong>${esc(br(re.estimado))}</strong><small>Somente itens sem custo registrado</small></div><div class="a-metrica"><span>Sobre o resultado, em valor absoluto</span><strong>${f.valores.resultado&&re.registrado!=null?esc(pct(re.registrado/Math.abs(f.valores.resultado)*100)):'—'}</strong><small>${re.itens.length} registro(s) · ${re.semCusto} sem custo · ${re.semVinculo} sem conta</small></div></div><div class="a-filtros"><label>O.S. ou motivo<input id="aBuscaRetrabalho" type="search" value="${esc(ui.reBusca)}"></label><label>Cliente<select id="aReCliente">${options(re.itens.map(r=>r.cliente),ui.reCliente)}</select></label><label>Tipo de serviço<select id="aReServico">${options(re.itens.map(r=>r.servico),ui.reServico)}</select></label><label>Conta<select id="aReConta">${options(re.itens.flatMap(r=>r.contas),ui.reConta)}</select></label></div>${painel('Pedidos e ordens de retrabalho',rows.length?`<p class="a-muted">${rows.length} item(ns) no filtro · custo registrado conhecido: ${esc(br(total))}</p><div class="a-table-scroll"><table class="a-table"><thead><tr><th>O.S. / cliente</th><th>Motivo / serviço</th><th>Data</th><th>Custo registrado</th><th>Estimativa</th><th>Contas</th><th>Status</th></tr></thead><tbody>${rows.slice(ui.rePagina*50,(ui.rePagina+1)*50).map(r=>`<tr><td><button data-a-retrabalho="${esc(r.key)}"><b>O.S. ${esc(r.osNumero)} ↗</b><small>${esc(r.cliente)}</small></button></td><td>${esc(r.motivo)}<small>${esc(r.servico)}</small></td><td>${esc(dt(r.data))}</td><td class="a-num">${esc(br(r.custoRegistrado))}</td><td class="a-num">${esc(br(r.custoEstimado))}</td><td>${r.contas.map(c=>`<button data-a-conta="${esc(c)}">${esc(c)}</button>`).join(' ')||'Sem vínculo'}</td><td>${esc(r.status)}</td></tr>`).join('')}</tbody></table></div><div class="a-toolbar">${btn('← Anterior',`data-a-re-pagina="-1" ${ui.rePagina?'':'disabled'}`)}<span>Página ${ui.rePagina+1} de ${Math.ceil(rows.length/50)}</span>${btn('Próxima →',`data-a-re-pagina="1" ${(ui.rePagina+1)*50<rows.length?'':'disabled'}`)}</div>`:vazio(re.completa?'Nenhum retrabalho no filtro':'Dados de retrabalho ainda incompletos',re.completa?'O filtro não retornou registros.':'O cache atual não comprova a lista de retrabalhos. Consulte os campos pendentes em Configurações e Dados.',go('config','Ver pendências da carga →')))}${painel('Incidência por cliente',ranking.size?`<div class="a-ranking">${[...ranking].sort((a,b)=>b[1].c-a[1].c).map(([c,v])=>`<button data-a-cliente="${esc(c)}"><span><b>${esc(c)}</b><small>${v.n} ocorrência(s)</small></span><strong>${esc(br(v.c/100))} conhecido</strong></button>`).join('')}</div>`:'<p class="a-muted">Ranking disponível após a carga identificar os retrabalhos.</p>')}${re.avisos.length?`<details class="a-notas"><summary>Conferir ${re.avisos.length} ponto(s) da carga</summary>${re.avisos.map(a=>`<p>${esc(a)}</p>`).join('')}</details>`:''}${notas(f)}</div>`;
+  function retrabalho(){const f=foto(),re=M.retrabalhos(fontesRetrabalho(),f.labels),rows=filtrarRetrabalho(re),total=M.soma(rows.filter(r=>r.custoRegistrado!=null).map(r=>r.custoRegistrado)),ranking=new Map();for(const r of rows){const a=ranking.get(r.cliente)||{n:0,c:0,conhecidos:0};a.n++;if(r.custoRegistrado!=null){a.conhecidos++;a.c+=Math.round(r.custoRegistrado*100);}ranking.set(r.cliente,a);}const options=(rs,v)=>'<option value="">Todos</option>'+[...new Set(rs)].sort().map(s=>`<option value="${esc(s)}" ${v===s?'selected':''}>${esc(s)}</option>`).join('');
+    return `<div class="a-app">${contexto(f)}<div class="a-toolbar"><span class="a-badge">${re.completa?'Cobertura registrada':'Carga incompleta'}</span><div class="a-export">${btn('↓ CSV','data-a-export="csv"')}${btn('↓ PDF','data-a-export="pdf"')}</div></div><div class="a-kpis a-kpis-tres"><div class="a-metrica"><span>Custo registrado identificado</span><strong>${esc(br(re.registrado))}</strong>${peso(f,re.registrado)}<small>${re.completa?'Período coberto':'Subtotal disponível; não é o total comprovado do mês'}</small></div><div class="a-metrica"><span>Estimativa separada</span><strong>${esc(br(re.estimado))}</strong>${peso(f,re.estimado)}<small>Somente itens sem custo registrado</small></div><div class="a-metrica"><span>Sobre o resultado, em valor absoluto</span><strong>${f.valores.resultado&&re.registrado!=null?esc(pct(re.registrado/Math.abs(f.valores.resultado)*100)):'—'}</strong><small>${re.itens.length} registro(s) · ${re.semCusto} sem custo · ${re.semVinculo} sem conta</small></div></div><div class="a-filtros"><label>O.S. ou motivo<input id="aBuscaRetrabalho" type="search" value="${esc(ui.reBusca)}"></label><label>Cliente<select id="aReCliente">${options(re.itens.map(r=>r.cliente),ui.reCliente)}</select></label><label>Tipo de serviço<select id="aReServico">${options(re.itens.map(r=>r.servico),ui.reServico)}</select></label><label>Conta<select id="aReConta">${options(re.itens.flatMap(r=>r.contas),ui.reConta)}</select></label></div>${painel('Pedidos e ordens de retrabalho',rows.length?`<p class="a-muted">${rows.length} item(ns) no filtro · custo registrado conhecido: ${esc(br(total))} · ${esc(legendaPeso(f,total))}</p><div class="a-table-scroll"><table class="a-table"><thead><tr><th>O.S. / cliente</th><th>Motivo / serviço</th><th>Data</th><th>Custo registrado</th><th>Estimativa</th><th>Contas</th><th>Status</th></tr></thead><tbody>${rows.slice(ui.rePagina*50,(ui.rePagina+1)*50).map(r=>`<tr><td><button data-a-retrabalho="${esc(r.key)}"><b>O.S. ${esc(r.osNumero)} ↗</b><small>${esc(r.cliente)}</small></button></td><td>${esc(r.motivo)}<small>${esc(r.servico)}</small></td><td>${esc(dt(r.data))}</td><td class="a-num">${esc(br(r.custoRegistrado))}${peso(f,r.custoRegistrado)}</td><td class="a-num">${esc(br(r.custoEstimado))}${peso(f,r.custoEstimado)}</td><td>${r.contas.map(c=>`<button data-a-conta="${esc(c)}">${esc(c)}</button>`).join(' ')||'Sem vínculo'}</td><td>${esc(r.status)}</td></tr>`).join('')}</tbody></table></div><div class="a-toolbar">${btn('← Anterior',`data-a-re-pagina="-1" ${ui.rePagina?'':'disabled'}`)}<span>Página ${ui.rePagina+1} de ${Math.ceil(rows.length/50)}</span>${btn('Próxima →',`data-a-re-pagina="1" ${(ui.rePagina+1)*50<rows.length?'':'disabled'}`)}</div>`:vazio(re.completa?'Nenhum retrabalho no filtro':'Dados de retrabalho ainda incompletos',re.completa?'O filtro não retornou registros.':'O cache atual não comprova a lista de retrabalhos. Consulte os campos pendentes em Configurações e Dados.',go('config','Ver pendências da carga →')))}${painel('Incidência por cliente',ranking.size?`<div class="a-ranking">${[...ranking].sort((a,b)=>b[1].c-a[1].c).map(([c,v])=>`<button data-a-cliente="${esc(c)}"><span><b>${esc(c)}</b><small>${v.n} ocorrência(s)</small></span><strong>${v.conhecidos?esc(br(v.c/100))+peso(f,v.c/100):"Sem custo informado"}</strong></button>`).join('')}</div>`:'<p class="a-muted">Ranking disponível após a carga identificar os retrabalhos.</p>')}${re.avisos.length?`<details class="a-notas"><summary>Conferir ${re.avisos.length} ponto(s) da carga</summary>${re.avisos.map(a=>`<p>${esc(a)}</p>`).join('')}</details>`:''}${notas(f)}</div>`;
   }
-  function cfo(){const f=foto(),p=referencia(f),r=M.retrabalhos(fontesRetrabalho(),f.labels);return `<div class="a-app">${base(f,true)}${contexto(f)}${avisoReferencia(f,p)}<div class="a-dupla">${painel('Grupos que mais pesam',listaRanking(f,8))}${painel('O que conferir agora',`<ul class="a-acoes"><li>${f.parcial?'O período é parcial. Confira o corte antes de comparar com um mês inteiro.':'Confira a cobertura e a conciliação antes de fechar o período.'}</li><li>${r.completa?'Confira os custos de retrabalho vinculados às contas.':'Complete a identificação de retrabalhos para medir o custo total.'}</li><li>Selecione uma referência para comparar as contas.</li></ul><div class="a-atalhos">${go('conferencia','Conferir a carga →')}${go('retrabalho','Examinar retrabalho →')}</div>`)}</div>${p?painel('Variações por conta',`<div class="a-table-scroll"><table class="a-table"><thead><tr><th>Conta</th><th>${esc(titulo(f))}</th><th>${esc(titulo(p))}</th><th>Variação R$</th></tr></thead><tbody>${f.cells.filter(c=>c.code.split('.').length===2).map(c=>{const prev=p.cells.find(x=>x.code===c.code)?.value;return {c,prev,d:M.compararConta(f,p,c.code).delta};}).sort((a,b)=>Math.abs(b.d||0)-Math.abs(a.d||0)).slice(0,15).map(({c,prev,d})=>`<tr><td><button data-a-conta="${esc(c.code)}">${esc(c.code+' '+c.name)} ↗</button></td><td>${esc(br(c.value))}</td><td>${esc(br(prev))}</td><td>${esc(br(d))}</td></tr>`).join('')||'<tr><td colspan="4">Não há contas disponíveis nesta base.</td></tr>'}</tbody></table></div>`):''}${notas(f)}</div>`;}
+  function cfo(){const f=foto(),p=referencia(f),r=M.retrabalhos(fontesRetrabalho(),f.labels);return `<div class="a-app">${base(f,true)}${contexto(f)}${avisoReferencia(f,p)}${blocoCMV(f)}<div class="a-dupla">${painel('Grupos que mais pesam',listaRanking(f,8))}${painel('O que conferir agora',`<ul class="a-acoes"><li>${f.parcial?'O período é parcial. Confira o corte antes de comparar com um mês inteiro.':'Confira a cobertura e a conciliação antes de fechar o período.'}</li><li>${r.completa?'Confira os custos de retrabalho vinculados às contas.':'Complete a identificação de retrabalhos para medir o custo total.'}</li><li>Selecione uma referência para comparar as contas.</li></ul><div class="a-atalhos">${go('conferencia','Conferir a carga →')}${go('retrabalho','Examinar retrabalho →')}</div>`)}</div>${p?painel('Variações por conta',`<div class="a-table-scroll"><table class="a-table"><thead><tr><th>Conta</th><th>${esc(titulo(f))}</th><th>${esc(titulo(p))}</th><th>Variação R$</th><th>Variação %</th></tr></thead><tbody>${f.cells.filter(c=>c.code.split('.').length===2).map(c=>{const prev=p.cells.find(x=>x.code===c.code)?.value;const {delta:d,pct:variacao}=M.compararConta(f,p,c.code);return {c,prev,d,variacao};}).sort((a,b)=>Math.abs(b.d||0)-Math.abs(a.d||0)).slice(0,15).map(({c,prev,d,variacao})=>`<tr><td><button data-a-conta="${esc(c.code)}">${esc(c.code+' '+c.name)} ↗</button></td><td>${esc(br(c.value))}${peso(f,c.value)}</td><td>${esc(br(prev))}${peso(p,prev)}</td><td>${esc(br(d))}</td><td>${esc(mudanca(variacao))}</td></tr>`).join('')||'<tr><td colspan="5">Não há contas disponíveis nesta base.</td></tr>'}</tbody></table></div>`):''}${notas(f)}</div>`;}
   const legacyPages=paginasDoApp;
   const legacyWirePlano=wirePlanoContas;
   wirePlanoContas=function(){if(state.view==='detalhe'&&document.querySelector('#pageContent .a-app'))return;return legacyWirePlano();};
@@ -330,34 +437,83 @@
   Object.assign(MENU_PAI,{retrabalho:'analises',cfo:'analises',indicadores:'analises',custos:'analises',precos:'analises',permutas:'analises',dfc:'caixa',giro:'caixa',recebiveis:'caixa',balanco:'caixa',parametros:'config',conferencia:'config',glossario:'config'});
   const originalRender=render;
   render=function(){originalRender();if(!state.D)return;const modern=['inicio','dre','detalhe','retrabalho','analises','cfo'].includes(state.view);document.body.classList.toggle('analise-ativa',modern);decorarTopo();if(modern){$$('qualityBar').hidden=true;$$('cfoTools').hidden=true;$$('periodCompare').hidden=true;$$('pageDesc').hidden=false;}let nav=$$('aSubnav');if(nav)nav.remove();let tabs=MENU_PAI[state.view]==='analises'||state.view==='analises'?[['analises','Análise CFO'],['retrabalho','Retrabalho'],['indicadores','Indicadores'],['precos','Preço e margem'],['permutas','Permutas']]:MENU_PAI[state.view]==='caixa'||state.view==='caixa'?[['caixa','Planejamento'],['dfc','Fluxo de Caixa'],['giro','Capital de Giro'],['recebiveis','Recebíveis'],['balanco','Balanço']]:MENU_PAI[state.view]==='config'||state.view==='config'?[['config','Dados e atualização'],['parametros','Parâmetros'],['conferencia','Conferência'],['glossario','Glossário']]:[];if(tabs.length){nav=document.createElement('nav');nav.id='aSubnav';nav.className='a-subnav';nav.setAttribute('aria-label','Seções da área');nav.innerHTML=tabs.map(([v,t])=>btn(t,`data-a-go="${v}" aria-current="${v===state.view||v==='analises'&&state.view==='cfo'?'page':'false'}"`)).join('');$$('pageContent').before(nav);}const foot=$$('footMeta');if(modern){const f=foto();foot.textContent='Mubisys · somente leitura · '+status(f)+' · atualizado em '+dataHora(f.atualizadoEm);} };
-  function exportRows(){const f=foto(),meta=[['Impresilk · '+(METADATA_TELAS[state.view]?.[0]||'Análise')],['Período',state.view==='dre'&&ui.modoDRE==='ano'?'Tabela anual '+state.periodo.split('/')[1]+' · referência '+titulo(f):titulo(f)],['Base',f.base],['Status',status(f)],['Atualizado em',dataHora(f.atualizadoEm)],[]];if(state.view==='retrabalho'){const rows=filtrarRetrabalho(M.retrabalhos(fontesRetrabalho(),f.labels));return [...meta,['O.S.','Cliente','Data','Serviço','Motivo','Custo registrado','Custo estimado','Contas','Status','Já incluído na DRE'],...rows.map(r=>[r.osNumero,r.cliente,dt(r.data),r.servico,r.motivo,r.custoRegistrado,r.custoEstimado,r.contas.join(', '),r.status,r.incluidoDRE?'Sim':'Não vinculado'])];}if(state.view==='detalhe'){const fav=favoritos();return [...meta,['Código','Nome','Grupo pai','Tipo','Valor','Monitorada'],...f.cells.filter(c=>(!ui.busca||M.normal(c.code+' '+c.name).includes(M.normal(ui.busca)))&&(ui.tipo==='todos'||nomeTipo(c,f)===ui.tipo)&&(!ui.favoritas||fav.has(c.code))).map(c=>[c.code,c.name,c.parent||'',nomeTipo(c,f),c.value,fav.has(c.code)?'Sim':'Não'])];}const rows=linhas(f);if(state.view==='dre'&&ui.modoDRE==='ano'){const ms=PT_MON.map(m=>foto(m+'/'+state.periodo.split('/')[1],[m+'/'+state.periodo.split('/')[1]]));return [...meta,['Rubrica',...ms.map(m=>m.label+(m.parcial?' · parcial':''))],...rows.map(([k,t])=>[t,...ms.map(m=>m.valores[k])])];}const p=referencia(f);
-    if(state.view==='inicio'&&f.base==='caixa')rows.push(['variacao','Variação de caixa',1]);
-    if(!p)return [...meta,['Rubrica',titulo(f)],...rows.map(([k,t])=>[t,f.valores[k]])];
-    meta.splice(-1,0,['Referência',titulo(p),status(p)]);
-    if(f.parcial||p.parcial){
-      meta.splice(-1,0,['Período parcial · valores sem cálculo de variação']);
-      return [...meta,['Rubrica',titulo(f),titulo(p)],...rows.map(([k,t])=>[t,f.valores[k],p.valores[k]])];
+  function exportRows(){
+    const f=foto(),modo=state.view==='dre'?ui.modoDRE:'',anual=modo==='ano';
+    const meta=[['Impresilk · '+(METADATA_TELAS[state.view]?.[0]||'Análise')+(modo?' · '+modos[modo]:'')],
+      ['Período',anual?'Tabela anual '+anoDe(f)+' · referência '+titulo(f):titulo(f)],
+      ['Base',f.base],['Status',status(f)],['Atualizado em',dataHora(f.atualizadoEm)]];
+    if(state.view==='retrabalho'){
+      const rows=filtrarRetrabalho(M.retrabalhos(fontesRetrabalho(),f.labels));
+      return [...meta,[],['O.S.','Cliente','Data','Serviço','Motivo','Custo registrado','% receita bruta','Custo estimado','% receita bruta','Contas','Status','Já incluído na DRE'],
+        ...rows.map(r=>[r.osNumero,r.cliente,dt(r.data),r.servico,r.motivo,r.custoRegistrado,percentual(f,r.custoRegistrado),r.custoEstimado,percentual(f,r.custoEstimado),r.contas.join(', '),r.status,r.incluidoDRE?'Sim':'Não vinculado'])];
     }
-    return [...meta,['Rubrica',titulo(f),titulo(p),'Variação R$','Variação %'],...rows.map(([k,t])=>{
-      const d=M.comparar(f,p,k);return [t,f.valores[k],p.valores[k],d.delta,pct(d.pct)];
-    })];
+    if(state.view==='detalhe'){
+      const fav=favoritos(),valores=new Map(f.cells.map(c=>[c.code,c.value]));
+      const contas=f.cells.filter(c=>(!ui.busca||M.normal(c.code+' '+c.name+' '+(c.mubisys?.codigos||[]).join(' ')).includes(M.normal(ui.busca)))&&(ui.tipo==='todos'||nomeTipo(c,f)===ui.tipo)&&(!ui.favoritas||fav.has(c.code)));
+      return [...meta,[],['Código','Nome','Grupo pai','Tipo','Valor','% do grupo','% receita bruta','Monitorada'],
+        ...contas.map(c=>[c.code,c.name,c.parent||'',nomeTipo(c,f),c.value,pct(M.participacao(c.value,valores.get(c.parent))),percentual(f,c.value),fav.has(c.code)?'Sim':'Não'])];
+    }
+    const rows=linhas(f);
+    if(f.base==='caixa'){
+      const c=M.fotografia(state.records,state.cfg,f.label,'competencia',f.labels);
+      meta.push(['CMV por competência · '+titulo(f),c.valores.cmv==null?'Não apurado':br(c.valores.cmv)+' · '+legendaPeso(c,c.valores.cmv)]);
+    }
+    if(anual){
+      const ms=mesesDoAno(f);
+      return [...meta,[],['Rubrica',...ms.map(m=>m.label+(m.parcial?' · parcial':''))],
+        ...rows.flatMap(([k,t])=>[[t,...ms.map(m=>m.valores[k])],['% receita bruta · '+t,...ms.map(m=>percentual(m,m.valores[k]))]])];
+    }
+    const p=modo?referenciaDRE(f):referencia(f);
+    if(p)meta.push(['Referência',titulo(p),status(p)]);
+    if(p&&(f.parcial||p.parcial))meta.push(['Sem variação nos períodos parciais.']);
+    if(modo==='horizontal'||modo==='vertical'){
+      const pares=[[f,p]];
+      if(telaNoAno())for(const m of mesesDoAno(f))pares.push([m,p?fotoMes(m.label.split('/')[0]+'/'+anoDe(p)):null]);
+      const cab=['Período','Rubrica','Valor','% receita bruta',...(p?['Referência','Valor anterior','% receita anterior',...(modo==='vertical'?['Diferença (p.p.)']:['Variação R$','Variação %'])]:[])];
+      const periodo=m=>titulo(m)+(m.parcial?' *':'');
+      return [...meta,['* Parcial. Percentuais sobre a receita bruta do próprio período.'],[],cab,
+        ...pares.flatMap(([m,r])=>rows.map(([k,t])=>{
+          const a=M.analisar(m,r,k);
+          return [periodo(m),t,a.valor,pct(a.vertical),...(r?[periodo(r),a.referencia,pct(a.verticalAnterior),
+            ...(modo==='vertical'?[pp(a.pontos)]:[a.delta,pct(a.horizontal)])]:[])];
+        }))];
+    }
+    if(state.view==='inicio'&&f.base==='caixa')rows.push(['variacao','Variação de caixa',1]);
+    const variacao=p&&!f.parcial&&!p.parcial;
+    return [...meta,[],['Rubrica',titulo(f),'% receita bruta',...(p?[titulo(p),'% receita anterior']:[]),...(variacao?['Variação R$','Variação %']:[])],
+      ...rows.map(([k,t])=>{
+        const a=M.analisar(f,p,k);
+        return [t,a.valor,pct(a.vertical),...(p?[a.referencia,pct(a.verticalAnterior)]:[]),...(variacao?[a.delta,pct(a.horizontal)]:[])];
+      })];
   }
+
   async function exportarPDF(rows){
     const JsPDF=await PDFCFO.carregar(),corte=rows.findIndex(r=>!r.length),table=rows.slice(corte+1),anual=state.view==='dre'&&ui.modoDRE==='ano'&&table[0].length===13;
-    const doc=new JsPDF({orientation:table[0].length>8?'landscape':'portrait'}),grupos=anual?[1,7].map(inicio=>table.map(r=>[r[0],...r.slice(inicio,inicio+6)])):[table];
+    // No PDF, mantenha a porcentagem junto do valor correspondente.
+    if(anual){
+      const linhas=[table[0]];
+      for(let i=1;i<table.length;i+=2)linhas.push(table[i].map((v,j)=>!j?v:v==null?'—':br(v)+'\n'+table[i+1][j]));
+      table.splice(0,table.length,...linhas);
+    }
+    const doc=new JsPDF({orientation:table[0].length>6?'landscape':'portrait'}),grupos=anual?[1,7].map(inicio=>table.map(r=>[r[0],...r.slice(inicio,inicio+6)])):[table];
     const format=v=>pdfTexto(typeof v==='number'?br(v):v==null?'—':v);
     for(const [indice,g]of grupos.entries()){
       if(indice)doc.addPage();doc.setFontSize(17);doc.setTextColor(56,64,232);doc.text('Impresilk | Financeiro',14,18);
       doc.setFontSize(9);doc.setTextColor(60);let y=27;
       for(const r of rows.slice(0,corte)){const ls=doc.splitTextToSize(pdfTexto(r.join(' · ')),doc.internal.pageSize.getWidth()-28);doc.text(ls,14,y);y+=ls.length*4.5;}
-      if(anual){doc.text(indice?'Julho a dezembro':'Janeiro a junho',14,y+2);y+=7;}
-      doc.autoTable({startY:y+5,head:[g[0].map(format)],body:g.slice(1).map(r=>r.map(format)),styles:{fontSize:8,cellPadding:2.5,overflow:'linebreak'},columnStyles:anual?{0:{cellWidth:60}}:{},headStyles:{fillColor:[56,64,232]},margin:{left:14,right:14,bottom:18},rowPageBreak:'avoid',didParseCell:d=>{if(d.section==='body'&&typeof g[d.row.index+1]?.[d.column.index]==='number')d.cell.styles.halign='right';},didDrawPage:()=>{doc.setFontSize(8);doc.setTextColor(90);doc.text(pdfTexto('Uso gerencial · '+titulo(foto())+' · '+status(foto())+' · página '+doc.getCurrentPageInfo().pageNumber),14,doc.internal.pageSize.getHeight()-9);}});
+      if(anual){doc.text(pdfTexto((indice?'Julho a dezembro':'Janeiro a junho')+' · valores e % da receita bruta mensal'),14,y+2);y+=7;}
+      doc.autoTable({startY:y+5,head:[g[0].map(format)],body:g.slice(1).map(r=>r.map(format)),styles:{fontSize:g[0].length>10?7:8,cellPadding:anual?1.25:2,overflow:'linebreak'},columnStyles:anual?{0:{cellWidth:56}}:{},headStyles:{fillColor:[56,64,232]},margin:{left:14,right:14,bottom:18},rowPageBreak:'avoid',didParseCell:d=>{if(d.section==='body'&&(anual&&d.column.index>0||typeof g[d.row.index+1]?.[d.column.index]==='number'||String(d.cell.raw).endsWith('%')))d.cell.styles.halign='right';},didDrawPage:()=>{doc.setFontSize(8);doc.setTextColor(90);doc.text(pdfTexto('Uso gerencial · '+titulo(foto())+' · '+status(foto())+' · página '+doc.getCurrentPageInfo().pageNumber),14,doc.internal.pageSize.getHeight()-9);}});
     }
     doc.save('impresilk-'+state.view+'-'+state.periodo.replace('/','-')+'.pdf');
   }
   const rerender=()=>render();
   // Valores monetários nunca quebram os centavos em outra linha no celular.
-  function ajustarValores(){for(const el of document.querySelectorAll('.a-metrica>strong')){el.style.fontSize='';let size=parseFloat(getComputedStyle(el).fontSize);while(el.scrollWidth>el.clientWidth+1&&size>12){size--;el.style.fontSize=size+'px';}}}
+  function ajustarValores(){
+    for(const botoes of document.querySelectorAll('.av-saltos')){
+      const area=botoes.closest('.a-painel').querySelector('.av-scroll');
+      botoes.hidden=area.scrollWidth<=area.clientWidth+1;
+    }
+    for(const el of document.querySelectorAll('.a-metrica>strong')){el.style.fontSize='';let size=parseFloat(getComputedStyle(el).fontSize);while(el.scrollWidth>el.clientWidth+1&&size>12){size--;el.style.fontSize=size+'px';}}}
   const renderComNavegacao=render;
   render=function(){renderComNavegacao();ajustarValores();};
   const renderComValores=render;
@@ -379,13 +535,21 @@
     if('aRecolher'in d){ui.abertos.clear();rerender();}
     if(d.aFavorito){const fav=favoritos();fav.has(d.aFavorito)?fav.delete(d.aFavorito):fav.add(d.aFavorito);try{localStorage.setItem(favKey(),JSON.stringify([...fav]));}catch{toast('Não foi possível guardar as contas monitoradas neste aparelho.');}rerender();}
     if('aSoFavoritas'in d){ui.favoritas=!ui.favoritas;rerender();}
-    if(d.aDreModo){ui.modoDRE=d.aDreModo;rerender();}
+    if(d.aSalto){
+      const area=b.closest('.a-painel').querySelector('.av-scroll');
+      area.scrollLeft=d.aSalto==='fim'?area.scrollWidth:0;
+    }
+    if(d.aDreModo&&Object.hasOwn(modos,d.aDreModo)){ui.modoDRE=d.aDreModo;rerender();}
+    if(d.aCmv&&state.permissoes?.admin&&(ui.detalheFoto?.labels||labels()).includes(d.aCmv)){
+      $$('detailDialog').classList.remove('a-drawer');
+      abrirCompetencia(d.aCmv,'cmv');
+    }
     if(d.aRePagina){ui.rePagina=Math.max(0,ui.rePagina+Number(d.aRePagina));rerender();}
     if(d.aCliente){ui.reCliente=d.aCliente;ui.rePagina=0;rerender();}
     if(d.aDetailTab)for(const [k,id]of [['movimentos','aTabMovimentos'],['historico','aTabHistorico'],['retrabalhos','aTabRetrabalhos']])if($$(id))$$(id).hidden=k!==d.aDetailTab;
     if('aDetailBack'in d){ui.pilha.pop();const v=ui.pilha.at(-1);if(v)abrir(v.tipo,v.id,false);}
     if(d.aLegado){dialog('Apuração e revisões',legacyPages().dre());wireDRE();}
-    if(d.aExportConta){const f=ui.detalheFoto||foto(),rows=M.movimentos(f,d.aExportConta);download('movimentos-'+d.aExportConta+'.csv',M.csv([['Período',titulo(f)],['Conta',d.aExportConta],['Base',f.base],[],['Data','Empresa','Título','Pagamento','Conta','Valor','O.S.'],...rows.map(r=>[r.data,r.empresa,r.tituloId,r.pagamentoId,r.contaGerencial,br(r.valor),(r.ordensServico||[]).join(', ')])]),'text/csv;charset=utf-8');}
+    if(d.aExportConta){const f=ui.detalheFoto||foto(),rows=M.movimentos(f,d.aExportConta);download('movimentos-'+d.aExportConta+'.csv',M.csv([['Período',titulo(f)],['Conta',d.aExportConta],['Base',f.base],[],['Data','Empresa','Título','Pagamento','Conta','Valor','% receita bruta','O.S.'],...rows.map(r=>[r.data,r.empresa,r.tituloId,r.pagamentoId,r.contaGerencial,br(r.valor),percentual(f,r.valor),(r.ordensServico||[]).join(', ')])]),'text/csv;charset=utf-8');}
     if(d.aExport){b.disabled=true;try{const rows=exportRows();if(d.aExport==='csv')download('impresilk-'+state.view+'.csv',M.csv(rows),'text/csv;charset=utf-8');else await exportarPDF(rows);}catch(err){toast('Exportação não concluída: '+err.message,'err');}finally{b.disabled=false;}}
   });
   document.addEventListener('input',e=>{const m={aBuscaConta:'busca',aBuscaRetrabalho:'reBusca'},key=m[e.target.id];if(!key)return;const el=e.target,id=el.id,pos=el.selectionStart;ui[key]=el.value;ui.rePagina=0;rerender();const novo=$$(id);novo?.focus();novo?.setSelectionRange(pos,pos);});

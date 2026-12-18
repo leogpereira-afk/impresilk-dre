@@ -7,7 +7,8 @@ var DREModelo=(()=>{
   ['devolucoes','Devoluções e cancelamentos','Deduções','Informe o valor da redução, como número positivo.'],
   ['descontos','Descontos incondicionais','Deduções','Descontos que reduzem o valor da venda.'],
   ['tributosVendas','Tributos sobre vendas','Deduções','No Simples: o imposto da competência (DAS e DARF do PGDAS) e o ISS pago fora dele. ICMS e DIFAL das compras ficam nos custos.'],
-  ['custos','Custo dos produtos e serviços vendidos','Operação','Materiais consumidos, mão de obra e demais custos correspondentes às vendas; não são todas as compras do mês.'],
+  ['cmv','CMV · custo das mercadorias vendidas','Custos das vendas','Opcional. Informe só o custo das mercadorias revendidas. Deixe em branco se não houver apuração. Use zero se ficou confirmado que não houve custo de revenda.'],
+  ['custos','Custo total das vendas','Custos das vendas','Some produtos fabricados, mercadorias revendidas e serviços prestados. Inclua o CMV uma vez. Sem o total, o lucro fica pendente.'],
   ['despesasVendas','Despesas com vendas','Operação','Comissões, divulgação e estrutura comercial do período.'],
   ['administrativas','Despesas administrativas','Operação','Despesas administrativas incorridas, pagas ou não.'],
   ['outrasDespesas','Outras despesas operacionais','Operação','Demais despesas do período que não constam nos campos anteriores.'],
@@ -19,16 +20,27 @@ var DREModelo=(()=>{
   ['tributosDiferidos','IRPJ e CSLL diferidos','Financeiro e tributos','No Simples, deixe vazio. Fora dele: despesa positiva; benefício tributário negativo, conforme a apuração contábil.',true],
   ['descontinuadas','Resultado líquido de operações descontinuadas','Ajustes e informações','Se aplicável, já líquido dos tributos. Ganho positivo; perda negativa.',true],
   ['da','Depreciação e amortização incluídas acima','Ajustes e informações','Informação para calcular EBITDA. Este valor já deve integrar os custos e despesas acima: não será descontado novamente.']
- ].map(([id,nome,grupo,ajuda,assinado=false])=>({id,nome,grupo,ajuda,assinado}));
+ ].map(([id,nome,grupo,ajuda,assinado=false])=>({id,nome,grupo,ajuda,assinado,opcional:id==='cmv'}));
  const cent=v=>v==null||v===''||typeof v!=='number'||!Number.isFinite(v)?null:Math.round(v*100);
+ // Apenas mercadorias de revenda, a custo. Os três valores são auxiliares
+ // locais e não fazem parte das rubricas persistidas da competência.
+ function cmvRevenda(inicial,compras,final){
+  if([inicial,compras,final].some(x=>cent(x)==null||x<0||x>1e12))throw new Error('Informe três valores válidos e não negativos.');
+  const custo=cent(inicial)+cent(compras)-cent(final);
+  if(custo<0)throw new Error('O estoque final supera a soma do estoque inicial e das compras líquidas. Confira os valores.');
+  if(custo>1e14)throw new Error('O CMV ultrapassa o limite do campo. Confira os valores.');
+  return custo/100;
+ }
  function validar(valores){
-  const clean={};for(const f of campos){const x=valores?.[f.id];if(x==null||x===''){clean[f.id]=null;continue;}if(typeof x!=='number'||!Number.isFinite(x)||Math.abs(x)>1e12)throw new Error('Valor inválido em '+f.nome);if(!f.assinado&&x<0)throw new Error('Informe valor positivo em '+f.nome);clean[f.id]=Math.round(x*100)/100;}return clean;
+  const clean={};for(const f of campos){const x=valores?.[f.id];if(x==null||x===''){clean[f.id]=null;continue;}if(typeof x!=='number'||!Number.isFinite(x)||Math.abs(x)>1e12)throw new Error('Valor inválido em '+f.nome);if(!f.assinado&&x<0)throw new Error('Informe valor positivo em '+f.nome);clean[f.id]=Math.round(x*100)/100;}
+  if(clean.cmv!=null&&clean.custos!=null&&clean.cmv>clean.custos)throw new Error('O CMV faz parte do custo total das vendas e não pode superá-lo. Confira os dois valores.');
+  return clean;
  }
  // As duas empresas são do Simples: IRPJ e CSLL estão dentro do DAS. Campo vazio
  // nessas duas linhas vale zero fora do DAS (o rótulo da linha diz isso); valor
  // informado continua valendo. Também não conta como rubrica pendente.
  const DENTRO_DO_DAS=['tributosLucro','tributosDiferidos'];
- const pendentes=(valores,regime='simples')=>campos.filter(c=>valores?.[c.id]==null&&!(regime==='simples'&&DENTRO_DO_DAS.includes(c.id)));
+ const pendentes=(valores,regime='simples')=>campos.filter(c=>!c.opcional&&valores?.[c.id]==null&&!(regime==='simples'&&DENTRO_DO_DAS.includes(c.id)));
  function calcular(valores,{regime='simples'}={}){
   const v=validar(valores),out={...v};
   const calc=(id,parts)=>{const nums=parts.map(([key,sinal])=>[cent(out[key]),sinal]);out[id]=nums.some(([n])=>n==null)?null:nums.reduce((sum,[n,sinal])=>sum+n*sinal,0)/100;};
@@ -49,13 +61,13 @@ var DREModelo=(()=>{
  const linhas=[
   ['bruta','Receita bruta','total','Receita bruta'],['produtos','Produtos','detail','Receita'],['servicos','Serviços','detail','Receita'],['outrasVendas','Outras vendas','detail','Receita'],
   ['deducoes','(−) Deduções da receita','normal','Deduções'],['devolucoes','Devoluções e cancelamentos','detail','Devoluções'],['descontos','Descontos incondicionais','detail','Desconto'],['tributosVendas','Tributos sobre vendas','detail','Tributos sobre vendas'],
-  ['liquida','(=) Receita líquida','subtotal','Receita líquida'],['custos','(−) Custo dos produtos e serviços vendidos','normal','CPV / CMV / CSP'],['bruto','(=) Lucro bruto','subtotal','Lucro bruto'],['margemBruta','Margem bruta','ratio','Margem bruta'],
+  ['liquida','(=) Receita líquida','subtotal','Receita líquida'],['custos','(−) Custo total das vendas','normal','CPV / CMV / CSP'],['cmv','CMV · parcela de revenda dos custos','info','CPV / CMV / CSP'],['bruto','(=) Lucro bruto','subtotal','Lucro bruto'],['margemBruta','Margem bruta','ratio','Margem bruta'],
   ['despesasVendas','(−) Despesas com vendas','normal','Despesa operacional'],['administrativas','(−) Despesas administrativas','normal','Despesa administrativa'],['outrasDespesas','(−) Outras despesas operacionais','normal','Despesa operacional'],['outrasReceitas','(+) Outras receitas operacionais','normal','Receita'],['equivalencia','(+/−) Equivalência patrimonial','normal','Equivalência patrimonial'],
   ['operacional','(=) Resultado antes de financeiro e tributos','subtotal','EBIT / LAJIR'],['margemOperacional','Margem operacional','ratio','Margem operacional'],['receitasFinanceiras','(+) Receitas financeiras','normal','Receita financeira'],['despesasFinanceiras','(−) Despesas financeiras','normal','Despesa financeira'],['antesTributos','(=) Resultado antes dos tributos sobre o lucro','subtotal','LAIR'],['tributosLucro','(−) IRPJ e CSLL correntes · no Simples, dentro do DAS','normal','IRPJ e CSLL'],['tributosDiferidos','(−/+) IRPJ e CSLL diferidos · no Simples, dentro do DAS','normal','Tributo diferido'],['continuadas','(=) Resultado das operações continuadas','subtotal','Resultado líquido'],['descontinuadas','(+/−) Operações descontinuadas, líquido','normal','Operação descontinuada'],['liquido','(=) Lucro / prejuízo líquido','result','Resultado líquido'],['margemLiquida','Margem líquida','ratio','Margem líquida'],
   ['da','Depreciação e amortização já incluídas','info','Depreciação'],['ebitda','EBITDA / LAJIDA · operações continuadas','subtotal','EBITDA / LAJIDA'],['margemEbitda','Margem EBITDA','ratio','Margem EBITDA']
  ].map(([id,nome,tipo,termo])=>({id,nome,tipo,termo}));
  function acumulado(months){const keys=Object.keys(calcular({}));const out={};for(const key of keys.filter(k=>!k.startsWith('margem'))){const values=months.map(x=>calcular(x?.valores||{})[key]);out[key]=!values.length||values.some(v=>v==null)?null:values.reduce((sum,v)=>sum+Math.round(v*100),0)/100;}for(const [key,total] of [['margemBruta','bruto'],['margemOperacional','operacional'],['margemLiquida','liquido'],['margemEbitda','ebitda']])out[key]=out.liquida>0&&out[total]!=null?out[total]/out.liquida*100:null;return out;}
-  return {campos,linhas,validar,calcular,acumulado,pendentes,DENTRO_DO_DAS};
+  return {campos,linhas,validar,calcular,acumulado,pendentes,DENTRO_DO_DAS,cmvRevenda};
 })();
 
 /* A competência usa um campo próprio da configuração existente, protegido pela

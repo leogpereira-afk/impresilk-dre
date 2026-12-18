@@ -120,6 +120,8 @@ function dfcMarca(m){
  const estado=m.emAndamento?'mês em andamento':'mês incompleto',dia=dfcDia(m.ate)||(m.emAndamento?'agora':'uma data não registrada');
  return m.origem&&m.origem!=='erp'?` · planilha com dados até ${dia} (${estado})`:` · coletado ${m.emAndamento?'':'só '}até ${dia} (${estado})`;
 }
+// Em telefones estreitos o valor monetário precisa da largura do cartão inteiro.
+const DFC_CARTOES='<div class="cards cards-controle" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))">';
 // extra: a linha de comparação do Ano (compLinhaAno), sempre depois do </small>.
 function dfcCartao(rotulo,valor,nota,tom='',extra=''){return `<div class="metric metric-param"><span class="label">${esc(rotulo)}</span><strong class="${tom}">${esc(valor)}</strong><small>${esc(nota)}</small>${extra}</div>`;}
 function dfcPainel(titulo,descricao,html,largo=true,id=''){return `<section${id?` id="${id}"`:''} class="chart-card dre-grafico${largo?' dre-grafico-largo':''}"><div class="chart-heading"><div><h2>${esc(titulo)}</h2><p>${esc(descricao)}</p></div></div>${html}</section>`;}
@@ -147,13 +149,46 @@ const dfcAcumParcial=(meses,ate)=>meses.slice(0,ate+1).filter(m=>m.parcial);
 // Bloco com contas no mês: a célula do bloco na tabela leva a elas ("De onde vem cada bloco").
 const dfcTemContas=(m,b)=>!!m?.d&&Object.entries(m.d.composicao||{}).some(([linha,itens])=>DFC_BLOCO_DA_LINHA[linha]===b&&itens?.length);
 const dfcCardAttrs=(titulo,aberto=false)=>{const a=typeof cardAttrs==='function'?cardAttrs(titulo,aberto):aberto?'open':'';return a?' '+a:'';};
+// Fluxos com o sinal da DFC. Saldos e ajustes não são parcelas de vendas.
+// Cada percentual usa os valores somados no próprio recorte, inclusive no Ano.
+function dfcBaseVendas(m){
+ return m?.d&&F.valorConta(m.reg,'1')!=null&&F.valorConta(m.reg,'2')!=null?m.d.valores.vendas:null;
+}
+function dfcBaseAcumulada(meses,ate){
+ const recorte=meses.slice(0,ate+1),ref=recorte[0]?.reg;
+ if(!ref||recorte.some(m=>dfcBaseVendas(m)==null||m.reg.company!==ref.company||m.reg.basis!==ref.basis||
+  m.reg.qualidade?.escopo!==ref.qualidade?.escopo||m.reg.qualidade?.regra!==ref.qualidade?.regra))return null;
+ return dfcAcumulado(meses,[],ate,'vendas');
+}
+function dfcLinhaCaixa(id,nome,valor,vendas,total){
+ const peso=caixaPct(valor,vendas);
+ const legenda=id==='vendas'||id==='investimentos'?'<p class="hint">Valores em R$ e % das vendas recebidas</p>':'';
+ return legenda+`<div class="line${total?' total':''}" style="display:grid;grid-template-columns:minmax(0,1fr) auto minmax(6ch,auto);gap:8px" data-dfc-linha="${id}"><span>${esc(nome)}</span><b class="${dfcTomLinha(id,valor)}">${money(valor)}</b><small style="text-align:right" title="Percentual das vendas recebidas">${peso}</small></div>`;
+}
+function dfcNotaPeso(valor,vendas,nota){
+ if(valor==null)return nota;
+ const peso=caixaParticipacao(valor,vendas);
+ return (peso==null?'Sem base percentual':caixaFormatoPct(peso)+' das vendas recebidas')+' · '+nota;
+}
+function dfcPesos(linha,meses,ate){
+ return [...meses.map(m=>caixaPct(dfcValorLinha(m,null,linha.id),dfcBaseVendas(m))),
+  caixaPct(dfcAcumulado(meses,[],ate,linha.id),dfcBaseAcumulada(meses,ate))];
+}
+function dfcLinhaPesos(nome,pesos,selecionado=-1){
+ return `<tr class="dre-l-detalhe"><th scope="row" aria-label="${esc(nome)} em percentual das vendas recebidas"><small>% das vendas</small></th>${pesos.map((texto,i)=>`<td class="num${i===selecionado?' selected-month':''}"><small>${texto}</small></td>`).join('')}</tr>`;
+}
+function dfcPesoComparacao(nome,linha,vendas){
+ const atual=caixaParticipacao(linha.atual,vendas.atual),anterior=caixaParticipacao(linha.anterior,vendas.anterior);
+ const delta=atual==null||anterior==null?null:atual-anterior;
+ return dfcLinhaPesos(nome,[caixaFormatoPct(atual),caixaFormatoPct(anterior),caixaFormatoPct(delta,' p.p.')]);
+}
 function dfcTabela(label,meses,saldos){
  const ate=meses.findIndex(m=>monthSortKey(m.label)===monthSortKey(label)),sel=m=>monthSortKey(m.label)===monthSortKey(label)?'selected-month':'',acumParcial=dfcAcumParcial(meses,ate).length>0;
- return `<details class="card dfc-mensal"${dfcCardAttrs('Fluxo de caixa mês a mês')}><summary><h2 class="card-titulo">Fluxo de caixa mês a mês · ${esc(String(label).split('/')[1])}</h2></summary><div class="card-body"><div class="table-scroll"><table class="tabela-controle dre-simples-meses dfc-tabela"><caption>Método direto · R$ · entradas positivas, saídas negativas · — = sem dados ou sem mês anterior para comparar · * = mês em andamento ou incompleto (no saldo inicial: final de um mês incompleto)</caption><thead><tr><th scope="col">Linha</th>${meses.map(m=>`<th scope="col" class="num ${sel(m)}">${esc(m.label)}${m.parcial?' *':''}</th>`).join('')}<th scope="col" class="num">Acumulado até ${esc(String(label).split('/')[0])}${acumParcial?' *':''}</th></tr></thead><tbody>${DFC_LINHAS.map(l=>{const acum=dfcAcumulado(meses,saldos,ate,l.id);return `<tr class="dre-l-${l.tipo==='bloco'||l.tipo==='total'?'subtotal':l.tipo==='saldo'?'resultado':'detalhe'}"><th scope="row">${esc(l.nome)}</th>${meses.map((m,i)=>{const v=dfcValorLinha(m,saldos[i],l.id),bp=l.id==='saldoInicial'&&saldos[i]?.baseParcial;const ir=l.tipo==='bloco'&&v!=null&&dfcTemContas(m,l.id);return `<td class="num ${sel(m)} ${dfcTomLinha(l.id,v)}">${ir?`<button type="button" class="cfo-value" data-dfc-ir="${esc(l.id)}" data-periodo="${esc(m.label)}" aria-label="${esc(`${l.nome} em ${m.label}: ${money(v)}. Ver as contas`)}">${valorDRE(v)}</button>`:valorDRE(v)}${bp?' *':''}</td>`;}).join('')}<td class="num ${dfcTomLinha(l.id,acum)}">${valorDRE(acum)}${l.id==='saldoInicial'&&acum!=null&&saldos[0]?.baseParcial?' *':''}</td></tr>`;}).join('')}</tbody></table></div><p class="hint">Em cada coluna, saldo inicial + ajuste + geração = saldo final. Quando o saldo informado em Parâmetros difere do final do mês anterior, o saldo inicial mostra esse final e a diferença vem na linha de ajuste. O acumulado parte do saldo inicial de janeiro e fica sem valor quando falta algum mês. Juros pagos ficam na operação. Entrada em azul e saída em vermelho em todas as linhas, inclusive no financiamento e no mês em andamento; só o ajuste fica sem cor.</p></div></details>`;
+ return `<details class="card dfc-mensal"${dfcCardAttrs('Fluxo de caixa mês a mês')}><summary><h2 class="card-titulo">Fluxo de caixa mês a mês · ${esc(String(label).split('/')[1])}</h2></summary><div class="card-body"><div class="table-scroll"><table class="tabela-controle dre-simples-meses dfc-tabela"><caption>Método direto · R$ e % das vendas recebidas por coluna · entradas positivas, saídas negativas · — = sem dados ou sem base válida · * = mês em andamento ou incompleto (no saldo inicial: final de um mês incompleto)</caption><thead><tr><th scope="col">Linha</th>${meses.map(m=>`<th scope="col" class="num ${sel(m)}">${esc(m.label)}${m.parcial?' *':''}</th>`).join('')}<th scope="col" class="num">Acumulado até ${esc(String(label).split('/')[0])}${acumParcial?' *':''}</th></tr></thead><tbody>${DFC_LINHAS.map(l=>{const acum=dfcAcumulado(meses,saldos,ate,l.id);return `<tr class="dre-l-${l.tipo==='bloco'||l.tipo==='total'?'subtotal':l.tipo==='saldo'?'resultado':'detalhe'}"><th scope="row">${esc(l.nome)}</th>${meses.map((m,i)=>{const v=dfcValorLinha(m,saldos[i],l.id),bp=l.id==='saldoInicial'&&saldos[i]?.baseParcial;const ir=l.tipo==='bloco'&&v!=null&&dfcTemContas(m,l.id);return `<td class="num ${sel(m)} ${dfcTomLinha(l.id,v)}">${ir?`<button type="button" class="cfo-value" data-dfc-ir="${esc(l.id)}" data-periodo="${esc(m.label)}" aria-label="${esc(`${l.nome} em ${m.label}: ${money(v)}. Ver as contas`)}">${valorDRE(v)}</button>`:valorDRE(v)}${bp?' *':''}</td>`;}).join('')}<td class="num ${dfcTomLinha(l.id,acum)}">${valorDRE(acum)}${l.id==='saldoInicial'&&acum!=null&&saldos[0]?.baseParcial?' *':''}</td></tr>${l.tipo==='saldo'?'':dfcLinhaPesos(l.nome,dfcPesos(l,meses,ate),ate)}`;}).join('')}</tbody></table></div><p class="hint">Em cada coluna, saldo inicial + ajuste + geração = saldo final. Quando o saldo informado em Parâmetros difere do final do mês anterior, o saldo inicial mostra esse final e a diferença vem na linha de ajuste. O acumulado parte do saldo inicial de janeiro e fica sem valor quando falta algum mês. Juros pagos ficam na operação. Entrada em azul e saída em vermelho em todas as linhas, inclusive no financiamento e no mês em andamento; só o ajuste fica sem cor.</p></div></details>`;
 }
 // Contas de cada bloco: o mesmo mapeamento da DRE Simples, agrupado por FCO/FCI/FCF.
 function dfcContas(m){
- const d=m.d,vendas=d.valores.vendas,grupos={fco:[],fci:[],fcf:[]};
+ const d=m.d,vendas=dfcBaseVendas(m),grupos={fco:[],fci:[],fcf:[]};
  for(const [linha,itens] of Object.entries(d.composicao||{})){const b=DFC_BLOCO_DA_LINHA[linha];if(b)for(const x of itens)grupos[b].push({...x,linha,bloco:b});}
  const nomeBloco={fco:'Caixa da operação (FCO)',fci:'Investimentos (FCI)',fcf:'Financiamentos (FCF)'};
  const comSinal=x=>dfcRedondo((x.code.startsWith('1')?1:-1)*x.valor);
@@ -237,13 +272,14 @@ function dfcCartoesAno(meses,saldos,ate,cmp=null){
  const ult=meses[ate],ano=ult.label.split('/')[1],faltam=meses.slice(0,ate+1).filter(m=>!m.d).map(m=>m.label),parc=dfcAcumParcial(meses,ate);
  const marca=dfcMarcaAno(parc);
  const v=id=>dfcAcumulado(meses,saldos,ate,id),txt=x=>x==null?'Não apurado':money(x);
- const nota=base=>faltam.length?dfcMotivoAno(faltam,ano):`${base}, de janeiro a ${ult.label.split('/')[0]} de ${ano}${marca}`;
+ const baseVendas=dfcBaseAcumulada(meses,ate);
+ const nota=(valor,base)=>faltam.length?dfcMotivoAno(faltam,ano):dfcNotaPeso(valor,baseVendas,`${base}, de janeiro a ${ult.label.split('/')[0]} de ${ano}${marca}`);
  const fco=v('fco'),fci=v('fci'),fcf=v('fcf'),saldo=saldos[ate]?.final??null;
  // Comparação: só nos meses completos dos dois anos; sem ela, o motivo uma vez, no primeiro cartão.
  const d=cmp?.dfc,rot=d?`${cmp.anoComp} · ${cmp.meses}`:'',menos=d&&cmp.indices.length<ate+1;
  const comp=id=>!cmp?'':!d?(id==='fco'&&typeof compLinhaAno==='function'?compLinhaAno('Comparação',null,null,0,{motivo:String(cmp.motivo).replace(/^Sem comparação: /,'')}):''):dfcLinhaComp(rot,d.linhas[id],DFC_DIR_ANO[id],{atual:menos,rotuloAtual:`${ano} nesses meses`});
  const compSaldo=!d||!d.saldo?'':dfcLinhaComp(`Fim de ${d.saldo.mes}/${cmp.anoComp}`,d.saldo,1,{atual:true,rotuloAtual:`Fim de ${d.saldo.mes}/${ano}`});
- return `<div class="cards cards-controle">${dfcCartao(`Caixa da operação (FCO) · ${ano}`,txt(fco),nota('Vendas e despesas do dia a dia, já com o Simples e os juros'),fco==null?'':dfcTom(fco),comp('fco'))}${dfcCartao(`Investimentos (FCI) · ${ano}`,txt(fci),nota('Compras de máquinas e veículos e parcelas de ativos'),fci==null?'':dfcTom(fci),comp('fci'))}${dfcCartao(`Financiamentos (FCF) · ${ano}`,txt(fcf),nota('Empréstimos, dívidas, parcelamento do DAS, retiradas, arrendamento e transferências entre as empresas'),fcf==null?'':dfcTom(fcf),comp('fcf'))}${dfcCartao(`Saldo final · ${ult.label}`,txt(saldo),saldo==null?(!ult.d||!saldos[ate]?`${ult.label} sem dados coletados: o saldo depende do mês coletado.`:'Falta o saldo inicial: veja abaixo onde a sequência parou.'):`Saldo no fim de ${ult.label}, o último mês com dados de ${ano}${dfcMarca(ult)}`,saldo==null?'':dfcTom(saldo),compSaldo)}</div>`;
+ return `${DFC_CARTOES}${dfcCartao(`Caixa da operação (FCO) · ${ano}`,txt(fco),nota(fco,'Vendas e despesas do dia a dia, já com o Simples e os juros'),fco==null?'':dfcTom(fco),comp('fco'))}${dfcCartao(`Investimentos (FCI) · ${ano}`,txt(fci),nota(fci,'Compras de máquinas e veículos e parcelas de ativos'),fci==null?'':dfcTom(fci),comp('fci'))}${dfcCartao(`Financiamentos (FCF) · ${ano}`,txt(fcf),nota(fcf,'Empréstimos, dívidas, parcelamento do DAS, retiradas, arrendamento e transferências entre as empresas'),fcf==null?'':dfcTom(fcf),comp('fcf'))}${dfcCartao(`Saldo final · ${ult.label}`,txt(saldo),saldo==null?(!ult.d||!saldos[ate]?`${ult.label} sem dados coletados: o saldo depende do mês coletado.`:'Falta o saldo inicial: veja abaixo onde a sequência parou.'):`Saldo no fim de ${ult.label}, o último mês com dados de ${ano}${dfcMarca(ult)}`,saldo==null?'':dfcTom(saldo),compSaldo)}</div>`;
 }
 // Variação na tabela do Ano: cor pela direção da linha, seta e valor sem sinal.
 function dfcCelDelta(dir,d){
@@ -256,8 +292,8 @@ function dfcTabelaAno(ano,cmp){
  if(!cmp)return '';
  if(!cmp.dfc){const t=`Comparação · ${ano}`;return `<details class="card dfc-ano-comp"${dfcCardAttrs(t,false)}><summary><h2 class="card-titulo">${esc(t)}</h2></summary><div class="card-body"><p class="hint">${esc(cmp.motivo)}</p></div></details>`;}
  const t=`Fluxo de caixa · ${ano} contra ${cmp.anoComp} nos mesmos meses (${cmp.meses})`,L=cmp.dfc.linhas;
- const linhas=DFC_LINHAS.filter(l=>l.tipo!=='saldo').map(l=>{const x=L[l.id];return `<tr class="dre-l-${l.tipo==='item'?'detalhe':'subtotal'}"><th scope="row">${esc(l.nome)}</th><td class="num ${dfcTomLinha(l.id,x.atual)}">${valorDRE(x.atual)}</td><td class="num ${dfcTomLinha(l.id,x.anterior)}">${valorDRE(x.anterior)}</td>${dfcCelDelta(DFC_DIR_ANO[l.id],x.delta)}</tr>`;}).join('');
- return `<details class="card dfc-ano-comp"${dfcCardAttrs(t,true)}><summary><h2 class="card-titulo">${esc(t)}</h2></summary><div class="card-body"><div class="table-scroll"><table class="tabela-controle tabela-ano"><caption>Método direto · R$ · entradas positivas, saídas negativas · só os meses completos nos dois anos (${esc(cmp.meses)}) · — = sem dados</caption><thead><tr><th scope="col">Linha</th><th scope="col" class="num">${esc(ano)}</th><th scope="col" class="num">${esc(cmp.anoComp)}</th><th scope="col" class="num">Δ</th></tr></thead><tbody>${linhas}</tbody></table></div><p class="hint">${esc(`Só os meses completos nos dois anos, da mesma base e com plano de contas${cmp.ressalva?' (cobertura a conferir em algum deles)':''}. Na operação, subir é bom; investimento e financiamento ficam sem cor de bom ou ruim. Mude o ano em “Comparar com”, no topo.`)}</p></div></details>`;
+ const linhas=DFC_LINHAS.filter(l=>l.tipo!=='saldo').map(l=>{const x=L[l.id];return `<tr class="dre-l-${l.tipo==='item'?'detalhe':'subtotal'}"><th scope="row">${esc(l.nome)}</th><td class="num ${dfcTomLinha(l.id,x.atual)}">${valorDRE(x.atual)}</td><td class="num ${dfcTomLinha(l.id,x.anterior)}">${valorDRE(x.anterior)}</td>${dfcCelDelta(DFC_DIR_ANO[l.id],x.delta)}</tr>${dfcPesoComparacao(l.nome,x,L.vendas)}`;}).join('');
+ return `<details class="card dfc-ano-comp"${dfcCardAttrs(t,true)}><summary><h2 class="card-titulo">${esc(t)}</h2></summary><div class="card-body"><div class="table-scroll"><table class="tabela-controle tabela-ano"><caption>Método direto · R$ e % das vendas recebidas em cada ano · Δ em reais e pontos percentuais · entradas positivas, saídas negativas · só os meses completos nos dois anos (${esc(cmp.meses)}) · — = sem dados</caption><thead><tr><th scope="col">Linha</th><th scope="col" class="num">${esc(ano)}</th><th scope="col" class="num">${esc(cmp.anoComp)}</th><th scope="col" class="num">Δ</th></tr></thead><tbody>${linhas}</tbody></table></div><p class="hint">${esc(`Só os meses completos nos dois anos, da mesma base e com plano de contas${cmp.ressalva?' (cobertura a conferir em algum deles)':''}. Na operação, subir é bom; investimento e financiamento ficam sem cor de bom ou ruim. Mude o ano em “Comparar com”, no topo.`)}</p></div></details>`;
 }
 // Blocos do caixa no Ano (telas Caixa e Composição do caixa): o mesmo formato de
 // caixaEmBlocos, com o acumulado de janeiro ao último mês com dados do ano.
@@ -267,7 +303,7 @@ function dfcBlocosAno(ano){
  const faltam=meses.slice(0,ate+1).filter(x=>!x.d).map(x=>x.label);
  if(faltam.length)return {m,meses:meses.slice(0,ate+1),ate,faltam,motivo:dfcMotivoAno(faltam,y)};
  const andamento=dfcMarcaAno(dfcAcumParcial(meses,ate)),v=id=>dfcAcumulado(meses,saldos,ate,id);
- const lin=(id,nome,total=false)=>{const x=v(id);return `<div class="line${total?' total':''}" data-dfc-linha="${id}"><span>${esc(nome)}</span><b class="${dfcTomLinha(id,x)}">${money(x)}</b></div>`;};
+ const baseVendas=dfcBaseAcumulada(meses,ate),lin=(id,nome,total=false)=>dfcLinhaCaixa(id,nome,v(id),baseVendas,total);
  const bloco=b=>DFC_ITENS.filter(i=>i.bloco===b).map(i=>lin(i.id,i.nome)).join('')+lin(b,'(=) '+DFC_LINHAS.find(l=>l.id===b).nome,true);
  const soma=k=>meses.slice(0,ate+1).reduce((t,x)=>t+dfcCent0(x.d[k]),0)/100+0,dif=soma('diferenca'),caixa=soma('caixa'),geracao=v('geracao'),per=ate===0?`em ${m.label}`:`de janeiro a ${String(m.label).split('/')[0]} de ${y}`;
  const fecha=Math.abs(dif)<.01?`<p class="hint">Operação + investimento + financiamento = ${esc(money(geracao))}, igual a entradas menos saídas do ERP ${esc(per)}.</p>`:`<p class="param-avisos">Diferença de ${esc(money(dif))} entre a geração de caixa e entradas menos saídas do ERP (${esc(money(caixa))}) ${esc(per)}: confira as contas de cada mês no Fluxo de caixa DFC.</p>`;
@@ -283,11 +319,11 @@ function renderDFC(){
  const cmp=anoTodo?dfcComparacaoDoAno(ano):null;
  let cards;
  if(anoTodo)cards=dfcCartoesAno(meses,saldos,selAno,cmp);
- else if(!m.d)cards=`<div class="cards cards-controle">${dfcCartao(`Caixa da operação (FCO) · ${label}`,'Não apurado',`${label} sem dados coletados. Use “Atualizar Mubisys” ou importe a planilha do mês.`)}${['Investimentos (FCI)','Financiamentos (FCF)','Saldo final'].map(t=>dfcCartao(t,'Não apurado','Depende do mês coletado.')).join('')}</div>`;
+ else if(!m.d)cards=`${DFC_CARTOES}${dfcCartao(`Caixa da operação (FCO) · ${label}`,'Não apurado',`${label} sem dados coletados. Use “Atualizar Mubisys” ou importe a planilha do mês.`)}${['Investimentos (FCI)','Financiamentos (FCF)','Saldo final'].map(t=>dfcCartao(t,'Não apurado','Depende do mês coletado.')).join('')}</div>`;
  else{
-  const saldoTxt=s?.final!=null?money(s.final):'Não apurado';
+  const saldoTxt=s?.final!=null?money(s.final):'Não apurado',baseVendas=dfcBaseVendas(m);
   const saldoNota=s?.final!=null?`Saldo inicial ${money(s.inicial)} (${s.origem==='informado'?'informado em Parâmetros':'final de '+dfcMesDesloca(label,-1)}) + geração ${money(m.d.geracao)}${marca}`:`Geração do mês ${money(m.d.geracao)}; falta o saldo inicial.`;
-  cards=`<div class="cards cards-controle">${dfcCartao(`Caixa da operação (FCO) · ${label}`,money(m.d.fco),`Vendas e despesas do dia a dia, já com o Simples e os juros${marca}`,dfcTom(m.d.fco))}${dfcCartao('Investimentos (FCI)',money(m.d.fci),`Compras de máquinas e veículos e parcelas de ativos${marca}`,dfcTom(m.d.fci))}${dfcCartao('Financiamentos (FCF)',money(m.d.fcf),`Empréstimos, dívidas, parcelamento do DAS, retiradas, arrendamento e transferências entre as empresas${marca}`,dfcTom(m.d.fcf))}${dfcCartao('Saldo final',saldoTxt,saldoNota,s?.final!=null?dfcTom(s.final):'')}</div>${s?.origem==='informado'?`<p class="hint"><button type="button" class="text-button" data-go="parametros" data-rec-mes="${esc(label)}">Saldo inicial informado em Parâmetros →</button></p>`:''}`;
+  cards=`${DFC_CARTOES}${dfcCartao(`Caixa da operação (FCO) · ${label}`,money(m.d.fco),dfcNotaPeso(m.d.fco,baseVendas,`Vendas e despesas do dia a dia, já com o Simples e os juros${marca}`),dfcTom(m.d.fco))}${dfcCartao('Investimentos (FCI)',money(m.d.fci),dfcNotaPeso(m.d.fci,baseVendas,`Compras de máquinas e veículos e parcelas de ativos${marca}`),dfcTom(m.d.fci))}${dfcCartao('Financiamentos (FCF)',money(m.d.fcf),dfcNotaPeso(m.d.fcf,baseVendas,`Empréstimos, dívidas, parcelamento do DAS, retiradas, arrendamento e transferências entre as empresas${marca}`),dfcTom(m.d.fcf))}${dfcCartao('Saldo final',saldoTxt,saldoNota,s?.final!=null?dfcTom(s.final):'')}</div>${s?.origem==='informado'?`<p class="hint"><button type="button" class="text-button" data-go="parametros" data-rec-mes="${esc(label)}">Saldo inicial informado em Parâmetros →</button></p>`:''}`;
  }
  // Gráficos: os três blocos por mês; a operação no ano; e o saldo, num gráfico próprio
  // (no mesmo eixo, um saldo de banco achataria as barras). Mês parcial (*) fica hachurado:
@@ -306,6 +342,7 @@ function dfcCSV(){
  const label=state.periodo,ano=label.split('/')[1],meses=PT_MON.map(x=>dfcMes(x+'/'+ano)),todos=dfcSaldos(),saldos=meses.map(m=>todos.get(monthSortKey(m.label))||null),ate=meses.findIndex(m=>monthSortKey(m.label)===monthSortKey(label));
  const num=v=>v==null?'Não apurado':v.toFixed(2).replace('.',','),parc=dfcAcumParcial(meses,ate);
  const rows=[['Fluxo de caixa (método direto)',...meses.map(m=>m.label+(m.parcial?(m.emAndamento?' (em andamento)':' (incompleto)'):'')),'Acumulado até '+label+(parc.length?(parc.some(m=>m.emAndamento)?' (inclui mês em andamento)':' (inclui mês incompleto)'):'')],...DFC_LINHAS.map(l=>[l.nome,...meses.map((m,i)=>num(dfcValorLinha(m,saldos[i],l.id))),num(dfcAcumulado(meses,saldos,ate,l.id))])];
+ rows.push([],['% das vendas recebidas',...rows[0].slice(1)],...DFC_LINHAS.filter(l=>l.tipo!=='saldo').map(l=>[l.nome,...dfcPesos(l,meses,ate).map(p=>p==='—'?'Não apurado':p.replace('%','').replaceAll('.',''))]));
  download('fluxo-de-caixa-'+ano+'.csv','﻿'+rows.map(r=>r.map(celulaCSV).join(';')).join('\n'),'text/csv');
  return rows;
 }

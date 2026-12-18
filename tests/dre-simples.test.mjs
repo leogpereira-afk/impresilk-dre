@@ -180,6 +180,27 @@ test('competência: DAS pago ao lado do informado, comparação de outro ano, pe
  const set=context({periodo:'Set/2026',cfg:{demonstrativosCompetencia:{versao:1,meses:{Set_2026:comp('Set/2026')}}}});set.run("dreUI.base='competencia'");
  const hs=set.run('renderDRE()');assert.match(hs,/Simples da competência Set\/2026 \(DAS e DARF\) pago em Out\/2026: R\$\s700,00 [^.]*, até 08\/10 \(mês em andamento\)\./);assert.doesNotMatch(hs,/menor que o Simples pago/,'mês de pagamento incompleto não acusa diferença');
 });
+test('CMV na edição mensal só usa valores de revenda por escolha do administrador',()=>{
+ const c=context(),campos={};
+ c.run('dialog=(t,h)=>{__dlg={t,h}};state.permissoes.admin=false;abrirCompetencia("Set/2026","cmv")');
+ assert.equal(c.run('typeof __dlg'),'undefined');
+ for(const {id} of c.json('DREModelo.campos'))campos[id]={value:'',focus(){this.foco=true;}};
+ c.els.competenciaForm={elements:{namedItem:id=>campos[id]}};
+ c.run('state.permissoes.admin=true;abrirCompetencia("Set/2026","cmv")');
+ assert.match(c.run('__dlg.h'),/name="cmv" type="text" inputmode="decimal" value=""/);
+ assert.equal(campos.cmv.foco,true);
+ const {cmvInicial,cmvCompras,cmvFinal,competenciaUsarCMV,cmvResultado,competenciaZeros}=c.els;
+ cmvInicial.value='1.100,05';cmvCompras.value='20,01';cmvCompras.oninput();
+ assert.equal(competenciaUsarCMV.disabled,true);
+ cmvFinal.value='2.000,00';cmvFinal.oninput();assert.equal(competenciaUsarCMV.disabled,true);assert.match(cmvResultado.textContent,/estoque final/i);
+ cmvFinal.value='R$';cmvFinal.oninput();assert.equal(competenciaUsarCMV.disabled,true);
+ cmvFinal.value='100,02';cmvFinal.oninput();assert.equal(competenciaUsarCMV.disabled,false);
+ assert.equal(campos.cmv.value,'');
+ competenciaUsarCMV.onclick();assert.equal(campos.cmv.value,'1.020,04');assert.equal(campos.custos.value,'');
+ cmvFinal.value='0';competenciaUsarCMV.onclick();assert.equal(c.confirmou,1);assert.equal(campos.cmv.value,'1.020,04');
+ competenciaZeros.onclick();assert.equal(campos.custos.value,'');assert.equal(campos.produtos.value,'0,00');
+ campos.cmv.value='';competenciaZeros.onclick();assert.equal(campos.cmv.value,'');
+});
 test('formulário da competência: oferece o DAS pago só com o mês fechado, e não apaga o que foi digitado',()=>{
  const abrir=(label,registros=REGISTROS)=>{const c=context({periodo:label,registros});c.run('dialog=(t,h)=>{__dlg={t,h}}');c.run(`abrirCompetencia(${JSON.stringify(label)})`);return c;};
  const c=abrir('Ago/2026'),h=c.run('__dlg.h');

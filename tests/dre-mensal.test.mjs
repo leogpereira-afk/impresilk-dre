@@ -6,6 +6,32 @@ test('DRE por competência fecha receita, deduções, lucro e financeiro',()=>{
  assert.equal(r.liquida,900);assert.equal(r.bruto,500);assert.equal(r.operacional,350);assert.equal(r.liquido,300);assert.equal(r.ebitda,400);
 });
 test('D&A já incluída não é descontada novamente do lucro',()=>{const r=M.calcular(valores({produtos:100,custos:40,da:10}));assert.equal(r.liquido,60);assert.equal(r.ebitda,70);});
+test('CMV detalha os custos sem abatê-los duas vezes ou reabrir competências antigas',()=>{
+ const v=valores({produtos:100,custos:40});delete v.cmv;
+ assert.equal(M.calcular(v).cmv,null);
+ assert.equal(M.pendentes(v).length,0);
+ const r=M.calcular({...v,cmv:17.09});
+ assert.equal(r.cmv,17.09);assert.equal(r.custos,40);
+ assert.equal(r.bruto,60);assert.equal(r.liquido,60);assert.equal(r.ebitda,60);
+ const parcial=M.calcular({...v,custos:null,cmv:43});
+ assert.equal(parcial.cmv,43);assert.equal(parcial.custos,null);assert.equal(parcial.bruto,null);assert.equal(parcial.liquido,null);
+ assert.equal(M.pendentes(parcial).map(c=>c.id).join(','),'custos');
+});
+test('CMV reconhece zero explícito e exige informação em cada mês para o acumulado',()=>{
+ const a={valores:valores({produtos:150,custos:65.1,cmv:65.1})},b={valores:valores({produtos:100,custos:35,cmv:0})};
+ assert.equal(M.acumulado([a,b]).cmv,65.1);
+ b.valores.cmv=null;
+ const total=M.acumulado([a,b]);assert.equal(total.cmv,null);assert.equal(total.custos,100.1);assert.equal(total.bruto,149.9);
+ for(const cmv of [-1,Infinity,'1',NaN,30.01])assert.throws(()=>M.validar({custos:30,cmv}),/CMV/);
+});
+test('CMV de revenda usa estoques e compras líquidas em centavos, sem presumir os valores que faltam',()=>{
+ assert.equal(M.cmvRevenda(1000.1,200.2,100.29),1100.01);
+ assert.equal(M.cmvRevenda(0.1,0.2,0.3),0);
+ for(const x of [null,undefined,NaN,Infinity,'',-1,1e13]){
+  assert.throws(()=>M.cmvRevenda(x,100,0));assert.throws(()=>M.cmvRevenda(100,x,0));assert.throws(()=>M.cmvRevenda(100,100,x));
+ }
+ assert.throws(()=>M.cmvRevenda(10,20,30.01),/estoque final/i);
+});
 test('campo ausente propaga ausência e não apura lucro falso',()=>{const r=M.calcular({produtos:100,servicos:0,outrasVendas:0});assert.equal(r.bruta,100);assert.equal(r.liquida,null);assert.equal(r.liquido,null);assert.equal(r.ebitda,null);});
 test('benefício tributário e resultado de equivalência aceitam sinais',()=>{const r=M.calcular(valores({produtos:100,equivalencia:-5,tributosDiferidos:-3}));assert.equal(r.operacional,95);assert.equal(r.liquido,98);});
 test('valores inválidos e despesa negativa sem natureza de ajuste são rejeitados',()=>{assert.throws(()=>M.calcular({produtos:'100'}));assert.throws(()=>M.calcular({custos:-3}));assert.throws(()=>M.calcular({produtos:Infinity}));});

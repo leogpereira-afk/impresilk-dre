@@ -3,6 +3,11 @@ var DREAnalise = (() => {
   const MESES = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
   const numero = v => v !== null && v !== '' && typeof v === 'number' && Number.isFinite(v) ? v : null;
   const soma = a => a.length && a.every(v => numero(v) !== null) ? a.reduce((t,v) => t + Math.round(v*100),0)/100 : null;
+  // Pontos percentuais sobre o total do mesmo recorte. Nunca somar percentuais mensais.
+  function participacao(valor,total){
+    if(numero(valor)===null||numero(total)===null||total<=0)return null;
+    return numero(valor/total*100);
+  }
   const normal = v => String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
   const deslocar = (label,n) => { const [m,a]=String(label).split('/'),i=MESES.indexOf(m); if(i<0||!/^\d{4}$/.test(a))return ''; const d=new Date(Date.UTC(+a,i+n,1));return MESES[d.getUTCMonth()]+'/'+d.getUTCFullYear(); };
   const escopo = r => JSON.stringify([normal(r?.company).trim(),normal(r?.basis).trim(),r?.qualidade?.escopo||'',r?.qualidade?.regra||'']);
@@ -24,7 +29,7 @@ var DREAnalise = (() => {
       const a=valido?DRESimples.apurar(reg):null;
       if(base==='competencia'){
         const c=comp?DREModelo.calcular(comp.valores||{}):{};
-        return {label:l,reg,comp,apuracao:null,valores:{vendas:c.bruta??null,deducoes:c.deducoes??null,receitaLiquida:c.liquida??null,variaveis:null,margemContribuicao:null,fixas:null,ebitda:c.ebitda??null,resultado:c.liquido??null,variacao:null,custos:c.custos??null,bruto:c.bruto??null,administrativas:c.administrativas??null,despesasVendas:c.despesasVendas??null,outrasDespesas:c.outrasDespesas??null},fonte:comp};
+        return {label:l,reg,comp,apuracao:null,valores:{vendas:c.bruta??null,deducoes:c.deducoes??null,receitaLiquida:c.liquida??null,variaveis:null,margemContribuicao:null,fixas:null,ebitda:c.ebitda??null,resultado:c.liquido??null,variacao:null,custos:c.custos??null,cmv:c.cmv??null,bruto:c.bruto??null,administrativas:c.administrativas??null,despesasVendas:c.despesasVendas??null,outrasDespesas:c.outrasDespesas??null},fonte:comp};
       }
       return {label:l,reg,comp,apuracao:a,valores:{...a?.linhas,deducoes:a?soma([a.linhas.das,a.linhas.impostosVendas,a.linhas.devolucoes]):null},fonte:reg};
     });
@@ -77,7 +82,16 @@ var DREAnalise = (() => {
     const valido=numero(a)!==null&&numero(b)!==null&&atual.base===anterior.base&&atual.mesmoEscopo&&anterior.mesmoEscopo&&s1?.length&&s2?.length&&normal(s1[0]?.company).trim()&&normal(s2[0]?.company).trim()&&scope(s1[0])===scope(s2[0]);
     const parcial=!!(atual?.parcial||anterior?.parcial);
     const comparavel=!!valido&&!parcial;
-    return {disponivel:!!valido,delta:comparavel?soma([a,-b]):null,pct:comparavel&&b>0?(a-b)/b*100:null,parcial,baseZero:!!valido&&b===0};
+    const delta=comparavel?soma([a,-b]):null;
+    return {disponivel:!!valido,delta,pct:participacao(delta,b),parcial,baseZero:!!valido&&b===0};
+  }
+  function analisar(atual,anterior,key){
+    const valor=numero(atual.valores[key]),referencia=numero(anterior?.valores[key]);
+    const vertical=participacao(valor,atual.valores.vendas);
+    const verticalAnterior=participacao(referencia,anterior?.valores.vendas);
+    const d=anterior?comparar(atual,anterior,key):null;
+    const pontos=d?.delta!=null&&vertical!==null&&verticalAnterior!==null?vertical-verticalAnterior:null;
+    return {valor,referencia,vertical,verticalAnterior,pontos,delta:d?.delta??null,horizontal:d?.pct??null};
   }
   function historico(records,code,label,quantidade=12){
     return Array.from({length:quantidade},(_,i)=>{const l=deslocar(label,i-quantidade+1),reg=records.find(r=>r.label===l);return {label:l,valor:numero(reg?.cells?.find(c=>c.code===code)?.value),parcial:reg?DREFinancas.qualidade(reg).parcial:false,nome:reg?.cells?.find(c=>c.code===code)?.name||null};});
@@ -129,7 +143,7 @@ var DREAnalise = (() => {
     const subtotal=a=>a.reduce((s,r)=>s+Math.round(r.custoRegistrado*100),0)/100;
     return {itens,completa:coberta&&avisos.length===0,avisos:[...new Set(avisos)],registrado:conhecidos.length?subtotal(conhecidos):coberta&&!avisos.length&&!itens.length?0:null,estimado:estimados.length?estimados.reduce((s,r)=>s+Math.round(r.custoEstimado*100),0)/100:null,semCusto:itens.filter(r=>r.custoRegistrado===null&&r.custoEstimado===null).length,incluido:subtotal(conhecidos.filter(r=>r.incluidoDRE)),semVinculo:itens.filter(r=>!r.contas.length).length};
   }
-  const csvCell=v=>{if(typeof v==='number')return Number.isFinite(v)?'"'+v.toFixed(2).replace('.',',')+'"':'""';let s=String(v??'');if(/^[\s]*[=+@-]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
+  const csvCell=v=>{if(typeof v==='number')return Number.isFinite(v)?'"'+v.toFixed(2).replace('.',',')+'"':'""';let s=String(v??'');if(/^\s*[=+@-]/.test(s)&&!/^[-+]?(?:\d+|\d{1,3}(?:\.\d{3})+),\d+(?:%| p\.p\.)$/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
   const csv=rows=>'\ufeff'+rows.map(r=>r.map(csvCell).join(';')).join('\r\n');
-  return {MESES,numero,soma,normal,deslocar,fotografia,composicao,ponteCaixa,comparar,compararConta,historico,movimentos,categoria,retrabalhos,csv};
+  return {MESES,numero,soma,participacao,analisar,normal,deslocar,fotografia,composicao,ponteCaixa,comparar,compararConta,historico,movimentos,categoria,retrabalhos,csv};
 })();

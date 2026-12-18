@@ -92,7 +92,7 @@ const DIRECAO_DA_LINHA={
  transferencias:0,pendentes:-1,variacao:1,
  // competência
  bruta:1,produtos:1,servicos:1,outrasVendas:1,deducoes:-1,devolucoes:-1,descontos:-1,tributosVendas:-1,
- liquida:1,custos:-1,bruto:1,margemBruta:1,despesasVendas:-1,administrativas:-1,outrasDespesas:-1,
+ liquida:1,custos:-1,cmv:-1,bruto:1,margemBruta:1,despesasVendas:-1,administrativas:-1,outrasDespesas:-1,
  outrasReceitas:1,equivalencia:1,operacional:1,margemOperacional:1,receitasFinanceiras:1,
  despesasFinanceiras:-1,antesTributos:1,tributosLucro:-1,tributosDiferidos:0,continuadas:1,
  descontinuadas:1,liquido:1,margemLiquida:1,da:0,ebitda:1,margemEbitda:1,
@@ -179,26 +179,68 @@ function wireDRE(){
  document.querySelectorAll('[data-dre-ir]').forEach(b=>b.onclick=()=>{const id=b.dataset.dreIr;if(typeof selecionarPeriodo==='function')selecionarPeriodo(b.dataset.periodo);requestAnimationFrame(()=>{const d=document.querySelector('.dre-composicao');if(!d)return;d.open=true;const tb=d.querySelector(`tbody[data-dre-linha="${CSS.escape(id)}"]`);tb?.scrollIntoView({block:'start'});tb?.querySelector?.('button')?.focus?.({preventScroll:true});});});
  document.querySelectorAll('[data-dre-origem]').forEach(b=>b.onclick=()=>{const det=document.querySelector('.dre-composicao');if(!det)return;det.open=true;det.scrollIntoView({behavior:'smooth',block:'start'});det.querySelector('summary')?.focus();});
 }
-function abrirCompetencia(label){
+function abrirCompetencia(label,foco=''){
  if(!state.permissoes.admin)return;
  const session=STORE_KEY;const id=safeId(label),original=structuredClone(DRECompetencia.obter(state.cfg,id));
  let draft=original||{label,company:'',fonte:'',notas:'',valores:{}};
  const grupos=[...new Set(DREModelo.campos.map(c=>c.grupo))];
+ const lerValor=raw=>{
+  const s=String(raw??'').trim();
+  if(!s)return null;
+  if(!/\d/.test(s))throw new Error('Confira o valor em reais.');
+  return parseNum(s);
+ };
+ // Sem "name": os saldos auxiliares não entram no FormData nem na revisão.
+ const auxiliares=[['cmvInicial','Estoque inicial'],['cmvCompras','Compras líquidas'],['cmvFinal','Estoque final']];
+ const calculadora=`<details class="note"><summary>Calcular CMV pelos estoques de revenda</summary>
+  <p>Estoque inicial + compras líquidas − estoque final. Use valores a custo das mercadorias para revenda, das mesmas empresas e do mesmo mês. Somente o CMV aplicado vai para a revisão.</p>
+  <div class="form-grid">${auxiliares.map(([id,nome])=>`<label>${nome} (R$)<input id="${id}" type="text" inputmode="decimal" placeholder="Não informado" maxlength="24" autocomplete="off"></label>`).join('')}</div>
+  <div class="actions"><output id="cmvResultado" aria-live="polite">Preencha os três valores.</output><button type="button" id="competenciaUsarCMV" disabled>Usar este CMV</button></div>
+ </details>`;
  // DAS da competência: a guia é paga no mês seguinte. Só sugere, e só com o mês
  // de pagamento fechado e valor positivo; quem decide é quem preenche.
- const dasRef=dreDASCompetencia(label),fmtDAS=v=>Number(v).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+ const dasRef=dreDASCompetencia(label),fmtValor=v=>Number(v).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
  const podeUsarDAS=!!dasRef.reg&&dasRef.guia.temGuia&&!dasRef.parcial&&dasRef.guia.total>0;
  const refDAS=`<p class="${podeUsarDAS?'note':'hint'}">${esc(dreDASTexto(label,dasRef))} ${podeUsarDAS?'<button type="button" id="competenciaUsarDAS">Usar em “Tributos sobre vendas”</button> Some o ISS pago fora do DAS, se houver; ICMS e DIFAL das compras entram nos custos.':''} No Simples, IRPJ e CSLL ficam vazios: já estão no DAS.</p>`;
  const mostrar=()=>{
- dialog('Competência · '+label,`<form id="competenciaForm"><p>Informe valores reconhecidos neste mês. Receber uma venda antiga ou pagar uma compra não define a competência. Use a apuração, o balancete ou registros conferidos.</p>${refDAS}<div class="form-grid"><label>Empresas incluídas<input name="company" value="${esc(draft.company)}" placeholder="Ex.: Impresilk + Universo" required maxlength="200"></label><label>Fonte da apuração<input name="fonte" value="${esc(draft.fonte)}" placeholder="Ex.: balancete revisado de setembro" required maxlength="300"></label></div>${grupos.map(g=>`<fieldset class="competencia-group"><legend>${esc(g)}</legend><div class="form-grid">${DREModelo.campos.filter(c=>c.grupo===g).map(c=>`<label>${esc(c.nome)} (R$)<input name="${c.id}" type="text" inputmode="decimal" value="${draft.valores[c.id]==null?'':Number(draft.valores[c.id]).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})}" placeholder="Não informado" maxlength="24"><small>${esc(c.ajuda)}</small></label>`).join('')}</div></fieldset>`).join('')}<button type="button" id="competenciaZeros">Marcar campos vazios como zero / não aplicável</button><label>Notas e critérios<textarea name="notas" rows="3" maxlength="3000">${esc(draft.notas)}</textarea></label><p id="competenciaErro" class="neg" role="alert"></p><div class="actions"><button class="primary" type="submit">Revisar valores antes de salvar</button><button id="competenciaCancelar" type="button">Cancelar</button></div></form>`);
+ dialog('Competência · '+label,`<form id="competenciaForm"><p>Informe valores reconhecidos neste mês. Receber uma venda antiga ou pagar uma compra não define a competência. Use a apuração, o balancete ou registros conferidos.</p>${refDAS}<div class="form-grid"><label>Empresas incluídas<input name="company" value="${esc(draft.company)}" placeholder="Ex.: Impresilk + Universo" required maxlength="200"></label><label>Fonte da apuração<input name="fonte" value="${esc(draft.fonte)}" placeholder="Ex.: balancete revisado de setembro" required maxlength="300"></label></div>${grupos.map(g=>`<fieldset class="competencia-group"><legend>${esc(g)}</legend><div class="form-grid">${DREModelo.campos.filter(c=>c.grupo===g).map(c=>`<label>${esc(c.nome)} (R$)<input name="${c.id}" type="text" inputmode="decimal" value="${draft.valores[c.id]==null?'':fmtValor(draft.valores[c.id])}" placeholder="Não informado" maxlength="24"><small>${esc(c.ajuda)}</small></label>`).join('')}</div>${g==='Custos das vendas'?calculadora:''}</fieldset>`).join('')}<button type="button" id="competenciaZeros">Marcar campos vazios como zero, exceto CMV</button><label>Notas e critérios<textarea name="notas" rows="3" maxlength="3000">${esc(draft.notas)}</textarea></label><p id="competenciaErro" class="neg" role="alert"></p><div class="actions"><button class="primary" type="submit">Revisar valores antes de salvar</button><button id="competenciaCancelar" type="button">Cancelar</button></div></form>`);
  $$('competenciaCancelar').onclick=()=>$$('detailDialog').close();
- if($$('competenciaUsarDAS'))$$('competenciaUsarDAS').onclick=()=>{const el=$$('competenciaForm').elements.namedItem('tributosVendas'),novo=fmtDAS(dasRef.guia.total);if(String(el.value||'').trim()&&el.value!==novo&&!confirm(`Trocar ${el.value} por ${novo}? O valor digitado pode incluir o ISS fora do DAS.`))return;el.value=novo;el.focus();toast('Simples pago (DAS e DARF) colocado em Tributos sobre vendas. Confira antes de salvar.');};
- $$('competenciaZeros').onclick=()=>{DREModelo.campos.forEach(c=>{const el=$$('competenciaForm').elements.namedItem(c.id);if(!el.value.trim())el.value='0,00';});toast('Campos vazios marcados como zero. Confira antes de salvar.');};
- $$('competenciaForm').onsubmit=e=>{e.preventDefault();try{const fd=new FormData(e.target),valores={};for(const c of DREModelo.campos){const raw=String(fd.get(c.id)).trim();valores[c.id]=raw===''?null:parseNum(raw);}draft={...draft,label,company:String(fd.get('company')).trim(),fonte:String(fd.get('fonte')).trim(),notas:String(fd.get('notas')),valores:DREModelo.validar(valores)};if(!draft.company||!draft.fonte)throw new Error('Informe empresas e fonte da apuração.');if(Object.values(draft.valores).every(v=>v==null))throw new Error('Preencha ao menos uma rubrica.');revisar();}catch(err){$$('competenciaErro').textContent=err.message;}};
+ if($$('competenciaUsarDAS'))$$('competenciaUsarDAS').onclick=()=>{const el=$$('competenciaForm').elements.namedItem('tributosVendas'),novo=fmtValor(dasRef.guia.total);if(String(el.value||'').trim()&&el.value!==novo&&!confirm(`Trocar ${el.value} por ${novo}? O valor digitado pode incluir o ISS fora do DAS.`))return;el.value=novo;el.focus();toast('Simples pago (DAS e DARF) colocado em Tributos sobre vendas. Confira antes de salvar.');};
+ const campo=id=>$$('competenciaForm').elements.namedItem(id);
+ const cmv=campo('cmv'),usar=$$('competenciaUsarCMV'),saida=$$('cmvResultado');
+ const simular=()=>{
+  usar.disabled=true;
+  try{
+   const valores=auxiliares.map(([id])=>lerValor($$(id).value));
+   if(valores.some(v=>v==null)){saida.textContent='Preencha os três valores.';return null;}
+   const v=DREModelo.cmvRevenda(...valores);
+   saida.textContent='CMV calculado · '+money(v);
+   usar.disabled=false;
+   return fmtValor(v);
+  }catch(err){saida.textContent=err.message;return null;}
+ };
+ for(const [id] of auxiliares)$$(id).oninput=simular;
+ usar.onclick=()=>{
+  const novo=simular();
+  if(novo==null)return;
+  if(cmv.value.trim()&&cmv.value!==novo&&!confirm(`Substituir o CMV digitado por R$ ${novo}?`))return;
+  cmv.value=novo;cmv.focus();toast('CMV preenchido. Confira se o custo total das vendas já inclui essa parcela.');
+ };
+ if(foco==='cmv')cmv.focus();
+ $$('competenciaZeros').onclick=()=>{
+  const manterCustos=cmv.value.trim()!=='';
+  for(const c of DREModelo.campos){
+   if(c.opcional||(manterCustos&&c.id==='custos'))continue;
+   const el=campo(c.id);if(!el.value.trim())el.value='0,00';
+  }
+  toast(manterCustos?'Campos vazios zerados. Confira o CMV e informe o custo total das vendas.':'Campos vazios zerados. O CMV foi preservado.');
+ };
+ $$('competenciaForm').onsubmit=e=>{e.preventDefault();try{const fd=new FormData(e.target),valores={};for(const c of DREModelo.campos)valores[c.id]=lerValor(fd.get(c.id));draft={...draft,label,company:String(fd.get('company')).trim(),fonte:String(fd.get('fonte')).trim(),notas:String(fd.get('notas')),valores:DREModelo.validar(valores)};if(!draft.company||!draft.fonte)throw new Error('Informe empresas e fonte da apuração.');if(Object.values(draft.valores).every(v=>v==null))throw new Error('Preencha ao menos uma rubrica.');revisar();}catch(err){$$('competenciaErro').textContent=err.message;}};
  };
  const revisar=()=>{
   const calc=DREModelo.calcular(draft.valores),pendentes=DREModelo.pendentes(draft.valores);
-  dialog('Conferir competência · '+label,`<p><b>${esc(draft.company)}</b><br>Fonte: ${esc(draft.fonte)}</p><p class="note">${pendentes.length?`${pendentes.length} rubricas sem valor. O mês será salvo como parcial.`:'Todas as rubricas foram preenchidas. Isso não substitui a validação contábil.'}</p><div class="table-scroll"><table><thead><tr><th scope="col">Rubrica</th><th scope="col" class="num">Na nuvem</th><th scope="col" class="num">Nova versão</th></tr></thead><tbody>${DREModelo.campos.map(c=>`<tr><th scope="row">${esc(c.nome)}</th><td class="num">${valorDRE(original?.valores?.[c.id])}</td><td class="num">${valorDRE(draft.valores[c.id])}</td></tr>`).join('')}</tbody></table></div>${linha('Receita líquida',calc.liquida??'Não apurado',false,'',tomDoValor('liquida',calc.liquida))}${linha('Lucro / prejuízo líquido',calc.liquido??'Não apurado',true,'',tomDoValor('liquido',calc.liquido))}<label class="check-label"><input id="competenciaConfirmar" type="checkbox">Conferi o mês, as empresas, a fonte e os valores desta apuração.</label><p id="competenciaSaveErro" class="neg" role="alert"></p><div class="actions"><button id="competenciaSalvar" class="primary" disabled>Salvar competência na nuvem</button><button id="competenciaVoltar">Voltar e ajustar</button><button id="competenciaCopia">Baixar cópia desta edição</button></div>`);
+  const notaCMV=calc.cmv==null?'':calc.custos==null?' O CMV foi informado. Falta o custo total das vendas para apurar o lucro.':' O custo total das vendas já deve incluir o CMV.';
+  dialog('Conferir competência · '+label,`<p><b>${esc(draft.company)}</b><br>Fonte: ${esc(draft.fonte)}</p><p class="note">${pendentes.length?`${pendentes.length} rubricas sem valor. O mês será salvo como parcial.`:'Rubricas necessárias preenchidas. Confira a apuração com a contabilidade.'}${notaCMV}</p><div class="table-scroll"><table><thead><tr><th scope="col">Rubrica</th><th scope="col" class="num">Na nuvem</th><th scope="col" class="num">Nova versão</th></tr></thead><tbody>${DREModelo.campos.map(c=>`<tr><th scope="row">${esc(c.nome)}</th><td class="num">${valorDRE(original?.valores?.[c.id])}</td><td class="num">${valorDRE(draft.valores[c.id])}</td></tr>`).join('')}</tbody></table></div>${linha('Receita líquida',calc.liquida??'Não apurado',false,'',tomDoValor('liquida',calc.liquida))}${linha('Lucro / prejuízo líquido',calc.liquido??'Não apurado',true,'',tomDoValor('liquido',calc.liquido))}<label class="check-label"><input id="competenciaConfirmar" type="checkbox">Conferi o mês, as empresas, a fonte e os valores desta apuração.</label><p id="competenciaSaveErro" class="neg" role="alert"></p><div class="actions"><button id="competenciaSalvar" class="primary" disabled>Salvar competência na nuvem</button><button id="competenciaVoltar">Voltar e ajustar</button><button id="competenciaCopia">Baixar cópia desta edição</button></div>`);
   const registro={...draft,revisao:crypto.randomUUID(),revisadoEm:new Date().toISOString()};
   $$('competenciaConfirmar').onchange=e=>$$('competenciaSalvar').disabled=!e.target.checked;
   $$('competenciaVoltar').onclick=mostrar;

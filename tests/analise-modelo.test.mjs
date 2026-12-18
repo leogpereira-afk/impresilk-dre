@@ -49,3 +49,52 @@ test('parcial explícito não gera delta, base negativa ou zero não gera percen
     assert.equal(c.delta,35-b);assert.equal(c.pct,b===100?-65:null);
   }
 });
+test('análise vertical usa a base do período e mantém zero, sinal e ausência distintos',()=>{
+  const M=ambiente();
+  assert.equal(M.participacao(0,100),0);
+  assert.equal(M.participacao(-20,100),-20);
+  assert.equal(M.participacao(125,100),125);
+  for(const v of [null,'',NaN,Infinity,undefined,'1']){
+    assert.equal(M.participacao(v,100),null);
+    assert.equal(M.participacao(100,v),null);
+  }
+  for(const v of [0,-1])assert.equal(M.participacao(10,v),null);
+});
+test('análises distinguem diferença em pontos, variação em reais e evolução relativa',()=>{
+  const M=ambiente(),r=registros(),atual=M.fotografia(r,{},'Ago/2026'),ref=M.fotografia(r,{},'Jul/2026');
+  Object.assign(atual.valores,{vendas:200,resultado:30});
+  Object.assign(ref.valores,{vendas:100,resultado:20});
+  const a=M.analisar(atual,ref,'resultado');
+  assert.deepEqual([a.vertical,a.verticalAnterior,a.pontos,a.delta,a.horizontal],[15,20,-5,10,50]);
+  ref.valores.resultado=0;
+  assert.equal(M.analisar(atual,ref,'resultado').horizontal,null);
+  assert.equal(M.analisar(atual,ref,'resultado').delta,30);
+  assert.equal(M.analisar(atual,null,'resultado').vertical,15);
+  ref.parcial=true;
+  const b=M.analisar(atual,ref,'resultado');
+  assert.deepEqual([b.vertical,b.verticalAnterior,b.pontos,b.delta,b.horizontal],[15,0,null,null,null]);
+  ref.parcial=false;ref.itens[0].fonte={company:'Outra'};
+  assert.equal(M.analisar(atual,ref,'resultado').delta,null);
+});
+test('CMV é parcela opcional por competência e sua análise vertical anual pondera as receitas',()=>{
+  const M=ambiente(),regs=registros(),cfg=configuracao(regs),meses=cfg.demonstrativosCompetencia.meses;
+  const ano=()=>M.fotografia(regs,cfg,'Fev/2026','competencia',['Jan/2026','Fev/2026']);
+  const caixa=()=>M.fotografia(regs,cfg,'Fev/2026','caixa');
+  const antes=caixa().valores.resultado;
+  Object.assign(meses.Jan_2026.valores,{produtos:100,servicos:0,outrasVendas:0,custos:60,cmv:50});
+  Object.assign(meses.Fev_2026.valores,{produtos:900,servicos:0,outrasVendas:0,custos:170,cmv:null});
+  const lucro=ano().valores.bruto;
+  assert.equal(ano().valores.cmv,null);
+  meses.Fev_2026.valores.cmv=150;
+  assert.equal(ano().valores.cmv,200);
+  assert.equal(M.analisar(ano(),null,'cmv').vertical,20);
+  assert.equal(ano().valores.bruto,lucro);
+  assert.equal(caixa().valores.resultado,antes);
+  assert.equal(M.analisar(caixa(),null,'cmv').valor,null);
+  meses.Fev_2026.company='Outra empresa';
+  assert.equal(ano().valores.cmv,null);
+});
+test('percentuais assinados do CSV mantêm o sinal sem liberar expressões arbitrárias',()=>{
+  const s=ambiente().csv([['-1,5%','+2,6 p.p.','-1,5%+1','+2,6 p.p.=1']]);
+  assert.equal(s,'\ufeff"-1,5%";"+2,6 p.p.";"\'-1,5%+1";"\'+2,6 p.p.=1"');
+});
