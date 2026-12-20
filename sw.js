@@ -2,7 +2,7 @@
 //
 // ▶ A cada mudança nos arquivos, SUBA o número do CACHE (v1 → v2 → …). No
 //   evento "activate", limpar somente versões anteriores do DRE.
-const CACHE = 'dre-shell-v161';
+const CACHE = 'dre-shell-v162';
 
 // O MESMO número precisa estar no ?v= dos <link>/<script> do index.html. O
 // Service Worker só manda no que passa por ele; o cache HTTP do navegador é
@@ -14,6 +14,7 @@ const V = CACHE.split('-v')[1];
 // para o app abrir offline. Outras origens passam direto pela rede; nada de CDN
 // é guardado.
 const SHELL = [
+  `./cemig-extrato.js?v=${V}`, `./cemig-modelo.js?v=${V}`, `./cemig.js?v=${V}`, `./cemig.css?v=${V}`, `./rolagem.js?v=${V}`, `./rolagem.css?v=${V}`,
   `./gerencia-guia.js?v=${V}`, `./gerencia-operacao.js?v=${V}`, `./gerencia-tesouraria.js?v=${V}`, `./gerencia-controle.js?v=${V}`, `./gerencia-dre.js?v=${V}`, `./gerencia.js?v=${V}`, `./gerencia.css?v=${V}`,
   `./analise-modelo.js?v=${V}`, `./competencia-erp.js?v=${V}`, `./analise-ui.js?v=${V}`, `./analise.css?v=${V}`,
   `./permutas.js?v=${V}`,

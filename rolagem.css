@@ -1,0 +1,88 @@
+/* O menu e o conteúdo têm trilhas independentes. Na tabela, o fim da
+   rolagem vertical devolve o movimento à página, inclusive no trackpad. */
+@media screen{
+  html{scrollbar-gutter:stable;scroll-padding-block:12px 16px}
+  #appShell :is(#viewTabs,.g-scroll,.a-table-scroll,.ce-scroll,.table-scroll,#monthChips){
+    scrollbar-color:color-mix(in srgb,var(--a-muted) 55%,var(--a-surface)) transparent;
+    scrollbar-width:thin;
+  }
+  #appShell #viewTabs{
+    overflow-y:auto;overflow-x:hidden;min-height:0;overscroll-behavior:contain;
+    scroll-padding-block:8px;align-content:start;
+    background:
+      linear-gradient(var(--a-surface) 35%,transparent) center top / 100% 30px no-repeat local,
+      linear-gradient(transparent,var(--a-surface) 65%) center bottom / 100% 30px no-repeat local,
+      linear-gradient(#17295515,transparent) center top / 100% 10px no-repeat scroll,
+      linear-gradient(transparent,#17295515) center bottom / 100% 10px no-repeat scroll;
+  }
+  #appShell .sidebar nav#viewTabs>*{flex-shrink:0}
+  #appShell>.sidebar .sidebar-bottom{background:var(--a-surface);border-top:1px solid var(--g-hair)}
+  #appShell :is(.g-scroll,.a-table-scroll,.ce-scroll,.table-scroll){
+    overscroll-behavior-x:contain;overscroll-behavior-y:auto;
+    scroll-padding-block:48px 8px;
+    border-radius:8px;
+  }
+  #appShell .g-table thead th{position:sticky;top:0;z-index:2;background:var(--a-bg);box-shadow:0 1px var(--g-hair)}
+  #appShell .g-registros .g-table thead tr>:nth-child(2){z-index:3}
+  #appShell .g-table tbody th{overflow-wrap:anywhere}
+  /* Na auditoria, mantenha a ficha visível. Lançamentos e as carteiras
+     já mantêm a coluna de referência fixa. */
+  [data-g-view="auditoria"] #pageContent .g-table tr>:first-child:has(.g-btn),
+  [data-g-view="auditoria"] #pageContent .g-table:has(tbody .g-btn) thead th:first-child{
+    position:sticky;left:0;z-index:1;background:var(--a-surface);box-shadow:1px 0 var(--g-hair);
+  }
+  [data-g-view="auditoria"] #pageContent .g-table:has(tbody .g-btn) thead th:first-child{
+    z-index:3;background:var(--a-bg);
+  }
+  #appShell #pageContent :is(.g-scroll,.ce-scroll,.a-table-scroll,.table-scroll):focus-visible{
+    outline:2px solid var(--g-tone);outline-offset:2px;
+  }
+}
+
+@media screen and (min-width:901px){
+  #appShell>.sidebar{overflow:hidden;display:flex;flex-direction:column}
+  #appShell>.sidebar .brand{flex:none}
+  #appShell>.sidebar .menu-lateral{display:flex;flex:1;flex-direction:column;min-height:0}
+  #appShell>.sidebar nav#viewTabs{flex:1 1 auto;overflow-y:auto;overflow-x:hidden;padding-block:2px 10px}
+  #appShell>.sidebar .sidebar-bottom{padding-block:6px;flex:none}
+}
+@media screen and (min-width:901px) and (max-height:870px){
+  #appShell>.sidebar .brand{min-height:60px;padding:6px 10px}
+  #appShell>.sidebar .brand img{max-height:48px}
+  #appShell>.sidebar nav#viewTabs .g-group{padding-block:10px 3px}
+  #appShell>.sidebar nav#viewTabs>button{min-height:35px;padding-block:6px}
+  #appShell>.sidebar .sidebar-bottom button{min-height:34px;padding-block:4px}
+}
+@media screen and (min-width:901px) and (max-height:400px){
+  #appShell>.sidebar .brand{display:none}
+  #appShell>.sidebar .sidebar-bottom{display:flex;gap:0;padding:4px}
+  #appShell>.sidebar .sidebar-bottom button{width:auto}
+}
+
+@media screen and (max-width:900px){
+  html{scroll-padding-top:68px;scrollbar-gutter:auto}
+  html:has(#appShell:not([hidden])>.sidebar.menu-aberto){overflow:hidden}
+  #appShell>.sidebar,#appShell>.sidebar.menu-aberto{
+    display:block;position:fixed;inset:0 0 auto;width:100%;height:0;min-height:0;padding:0;
+    border:0;z-index:21;overflow:visible;
+  }
+  #appShell>.workspace .topbar{position:sticky;top:0;z-index:20}
+  #appShell>.sidebar.menu-aberto .menu-lateral{
+    display:flex;flex-direction:column;width:100%;padding:56px 8px max(6px,env(safe-area-inset-bottom));
+    max-height:100vh;max-height:100dvh;background:var(--a-surface);
+    box-shadow:0 14px 32px #152b551f;border-bottom:1px solid var(--g-hair);
+  }
+  #appShell>.sidebar.menu-aberto nav#viewTabs{
+    flex:1 1 auto;overflow-y:auto;overflow-x:hidden;
+    grid-auto-rows:max-content;padding:3px 6px 10px;gap:2px 12px;
+  }
+  #appShell>.sidebar.menu-aberto nav#viewTabs .g-group{padding-block:10px 3px}
+  #appShell>.sidebar.menu-aberto .sidebar-bottom{flex:none;margin:0;padding:4px 6px 0}
+  #appShell>.sidebar.menu-aberto .menu-toggle{width:auto;padding-inline:10px}
+  #appShell>.sidebar.menu-aberto .menu-toggle>span:not(.ic){
+    position:static;width:auto;height:auto;clip:auto;overflow:visible;font-size:13px;
+  }
+  #appShell>.sidebar.menu-aberto .menu-toggle .ic svg{display:none}
+  #appShell>.sidebar.menu-aberto .menu-toggle .ic:before{content:"×";font-size:22px}
+  #appShell>.sidebar .menu-toggle:focus-visible{outline:2px solid var(--g-tone);outline-offset:2px}
+}
