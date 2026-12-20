@@ -339,7 +339,7 @@ function wireMenuLateral(){
  sincronizarMenu();
  nav.addEventListener('keydown',e=>{
   if(!['ArrowDown','ArrowUp','Home','End'].includes(e.key))return;
-  const itens=[...nav.querySelectorAll('summary, details[open] > button')].filter(el=>el.offsetParent!==null);const i=itens.indexOf(document.activeElement);if(i<0)return;
+  const itens=[...nav.querySelectorAll('summary, details[open] > button, #viewTabs > button')].filter(el=>el.offsetParent!==null);const i=itens.indexOf(document.activeElement);if(i<0)return;
   e.preventDefault();const alvo=e.key==='Home'?0:e.key==='End'?itens.length-1:Math.min(itens.length-1,Math.max(0,i+(e.key==='ArrowDown'?1:-1)));itens[alvo].focus();
  });
  const botao=document.getElementById('menuToggle');document.getElementById('pageTitle')?.setAttribute('tabindex','-1');

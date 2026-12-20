@@ -193,6 +193,10 @@ var DRESimples=(()=>{
  }
  function classificar(code,nomeDe){
   const partes=String(code).split('.');
+  // 2.1.12 é comissão na régua gerencial. O catálogo ERP pode usar o mesmo
+  // código para FGTS. Nunca transformar um encargo identificado em comissão.
+  if((code==='2.1.12'||String(code).startsWith('2.1.12.'))&&/\bFGTS\b|fundo de garantia/i.test(nomeDe?.(code)||nomeDe?.('2.1.12')||''))
+    return {...R('pessoal','Conferir correspondência de FGTS no plano de origem'),regra:'2.1'};
   const n=porNome(partes,nomeDe);if(n)return n;
   for(let i=partes.length;i>0;i--){const k=partes.slice(0,i).join('.');if(!REGRAS[k])continue;
    const r={...REGRAS[k],regra:k};

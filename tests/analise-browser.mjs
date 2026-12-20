@@ -18,7 +18,7 @@ async function navegar(page,view){const b=page.locator(`#viewTabs [data-view="${
 async function baixar(page,tipo,nome){const pending=page.waitForEvent('download');await page.locator(`[data-a-export="${tipo}"]`).click();const dl=await pending,target=path.join(OUT,nome+'.'+tipo);await dl.saveAs(target);const data=await fs.readFile(target);assert.ok(data.length>100);if(tipo==='pdf')assert.equal(data.subarray(0,4).toString(),'%PDF');return data;}
 async function verificarTitulos(page,tabelas=['.a-anual','.av-periodo']){
   const titulos=[/1\.0\s*\(\+\)\s*RECEITA\s+BRUTA/,/2\.0\s*\(−\)\s*DEDUÇÕES\s+DA\s+RECEITA/,/3\.0\s*\(=\)\s*RECEITA\s+OPERACIONAL\s+LÍQUIDA/];
-  assert.equal(await page.locator('.a-anual thead th').count(),13);
+  assert.equal(await page.locator('.a-anual thead th:not(.g-acumulado)').count(),13);
   for(const tabela of tabelas){
     const linhas=await page.locator(tabela+' tr.av-principal[data-rubrica]:visible').allInnerTexts();
     for(const [i,titulo] of titulos.entries())assert.match(linhas[i]||'',titulo,tabela);
@@ -39,9 +39,9 @@ async function verificarTabelaAnual(page,mobile){
   assert.equal(await deducoes.getAttribute('aria-expanded'),'true');
   assert.equal(await conta('Lona front fictícia').count(),0);
   const das=conta('DAS Impresilk').locator('td');
-  assert.equal(await das.count(),12);
+  assert.equal(await das.count(),14);
   assert.match(await das.first().innerText(),/5\.400,00.*5,0%/s);
-  assert.match(await das.last().innerText(),/—/);
+  assert.match(await das.nth(11).innerText(),/—/);
   await deducoes.click();
   assert.equal(await internas.count(),0);
   await todas.click();
@@ -62,7 +62,7 @@ async function verificarTabelaAnual(page,mobile){
   assert.match(csv,/2\.0 \(−\) DEDUÇÕES DA RECEITA/);
   const linhas=csv.split(/\r?\n/).filter(l=>l.includes('DAS Impresilk'));
   assert.equal(linhas.length,2);
-  for(const l of linhas)assert.equal(l.split(';').length,13);
+  for(const l of linhas)assert.equal(l.split(';').length,15);
   assert.match(linhas[0],/2\.4\.1\.2.*;"5400,00";/);
   assert.match(linhas[1],/;"5,0%";/);
   const pdf=(await baixar(page,'pdf',arquivo)).toString('latin1');
@@ -271,7 +271,7 @@ try{
   const metricas=await page.locator('.a-metrica>strong').allTextContents();assert.equal(metricas.length,4);assert.match(await page.locator('.a-contexto').innerText(),/Parcial até 21\/09/);
   assert.ok(await page.evaluate(()=>[...document.querySelectorAll('.a-metrica>strong')].every(el=>el.scrollWidth<=el.clientWidth+1)),'valores sem quebra ou corte');
   await page.screenshot({path:path.join(OUT,`${mobile?'mobile':'desktop'}-visao-geral.png`),fullPage:true});
-  assert.equal(await page.locator('#viewTabs .vig-ico').count(),6);
+  assert.equal(await page.locator('#viewTabs .vig-ico').count(),13);
   assert.equal(await page.locator('.a-dupla h2 .vig-ico').count(),2);
   assert.doesNotMatch(await page.locator('.a-dupla').innerText(),/<svg|undefined|NaN/);
   assert.equal(await page.locator('#aCompararPeriodo option[value="Set/2026"]').count(),0);
@@ -285,11 +285,11 @@ try{
   await page.locator('[data-a-rubrica="resultado"]').first().click();await page.locator('dialog.a-drawer[open]').waitFor();const soma=await page.evaluate(()=>{const f=ImpresilkAnalise.foto();return [f.valores.resultado,DREAnalise.composicao(f,'resultado').reduce((s,x)=>s+x.valor,0)];});assert.equal(Math.round(soma[0]*100),Math.round(soma[1]*100));
   await page.locator('#detailContent [data-a-conta]').first().click();await page.locator('[data-a-detail-tab="historico"]').click();assert.equal(await page.locator('#aTabHistorico tbody tr').count(),12);await page.locator('#detailClose').click();await page.waitForTimeout(120);
   await navegar(page,'detalhe');await page.locator('#aBuscaConta').fill('2.12');assert.ok(await page.locator('.a-contas tbody tr').count()>0);await page.locator('[data-a-favorito]').first().click();await page.screenshot({path:path.join(OUT,`${mobile?'mobile':'desktop'}-plano-contas.png`),fullPage:true});for(const tipo of ['csv','pdf'])await baixar(page,tipo,`${mobile?'mobile':'desktop'}-plano-contas`);
-  await navegar(page,'dre');await page.selectOption('#aCompararPeriodo','Jul/2026');assert.match(await page.locator('.a-painel').first().innerText(),/Jul\/2026/);await page.locator('[data-a-rubrica="resultado"]').first().click();assert.ok(await page.locator('#detailDialog').isVisible());await page.screenshot({path:path.join(OUT,`${mobile?'mobile':'desktop'}-detalhe.png`),fullPage:true});await page.locator('#detailClose').click();await page.waitForTimeout(120);
-  await page.locator('[data-a-dre-modo="ano"]').click();assert.equal(await page.locator('.a-anual thead th').count(),13);
+  await navegar(page,'dre');await page.locator('[data-a-dre-modo="cascata"]').click();await page.selectOption('#aCompararPeriodo','Jul/2026');assert.match(await page.locator('.a-painel').first().innerText(),/Jul\/2026/);await page.locator('[data-a-rubrica="resultado"]').first().click();assert.ok(await page.locator('#detailDialog').isVisible());await page.screenshot({path:path.join(OUT,`${mobile?'mobile':'desktop'}-detalhe.png`),fullPage:true});await page.locator('#detailClose').click();await page.waitForTimeout(120);
+  await page.locator('[data-a-dre-modo="ano"]').click();assert.equal(await page.locator('.a-anual thead th').count(),15);
   for(const tipo of ['csv','pdf'])await baixar(page,tipo,`${mobile?'mobile':'desktop'}-dre`);
   await page.screenshot({path:path.join(OUT,`${mobile?'mobile':'desktop'}-dre.png`),fullPage:true});
-  assert.deepEqual(await page.locator('[data-a-dre-modo]').allTextContents(),['Cascata e comparação','Tabela anual','Análise vertical','Análise horizontal']);
+  assert.deepEqual(await page.locator('[data-a-dre-modo]').allTextContents(),['DRE Detalhada','Análise vertical','Análise horizontal','Gráficos','Tabela anual','Cascata e comparação']);
   assert.match(await page.locator('.a-anual [data-a-mes-rubrica="Jan/2026|vendas"]').innerText(),/100,0%/);
   await verificarTabelaAnual(page,mobile);
   await page.locator('[data-a-dre-modo="vertical"]').click();
@@ -305,7 +305,7 @@ try{
   for(const modo of ['vertical','horizontal']){
     await page.locator(`[data-a-dre-modo="${modo}"]`).click();
     await estabilizar(page);
-    assert.equal(await page.locator('.a-anual thead th').count(),13);
+    assert.equal(await page.locator('.a-anual thead th:not(.g-acumulado)').count(),13);
     assert.doesNotMatch(await page.locator('#pageContent').innerText(),/undefined|NaN|Infinity/);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
     const nome=(mobile?'mobile':'desktop')+'-'+modo;
@@ -351,11 +351,20 @@ try{
   await page.locator('[data-a-base="caixa"]').click();
   await page.evaluate(()=>selecionarPeriodo('Set/2026'));
   await page.locator('[data-a-dre-modo="ano"]').click();
-  await navegar(page,'analises');await page.locator('[data-a-go="retrabalho"]').click();assert.equal(await page.locator('#pageContent tbody tr').count(),3);await page.getByRole('button',{name:'O.S. OS-TESTE-001'}).click();assert.match(await page.locator('#detailContent').innerText(),/já incluído/);await page.locator('#detailClose').click();await page.waitForTimeout(120);await page.screenshot({path:path.join(OUT,`${mobile?'mobile':'desktop'}-retrabalho.png`),fullPage:true});for(const tipo of ['csv','pdf'])await baixar(page,tipo,`${mobile?'mobile':'desktop'}-retrabalho`);
+  await navegar(page,'inicio');await page.getByRole('button',{name:'Análise CFO',exact:true}).first().click();await page.locator('[data-a-go="retrabalho"]').click();assert.equal(await page.locator('#pageContent tbody tr').count(),3);await page.getByRole('button',{name:'O.S. OS-TESTE-001'}).click();assert.match(await page.locator('#detailContent').innerText(),/já incluído/);await page.locator('#detailClose').click();await page.waitForTimeout(120);await page.screenshot({path:path.join(OUT,`${mobile?'mobile':'desktop'}-retrabalho.png`),fullPage:true});for(const tipo of ['csv','pdf'])await baixar(page,tipo,`${mobile?'mobile':'desktop'}-retrabalho`);
   await page.selectOption('#aReCliente','Cliente Fictício B');assert.equal(await page.locator('#pageContent tbody tr').count(),1);await page.evaluate(()=>{state.view='inicio';render();});await page.locator('[data-a-base="competencia"]').click();assert.match(await page.locator('.a-contexto').innerText(),/Competência/);assert.equal(await page.locator('[data-a-rubrica="margemContribuicao"] strong').innerText(),'—');await page.locator('[data-a-base="caixa"]').click();
   await page.locator('#themeToggle').click();await page.screenshot({path:path.join(OUT,`${mobile?'mobile':'desktop'}-escuro.png`),fullPage:true});
   const largura=await page.evaluate(()=>({page:document.documentElement.scrollWidth,viewport:innerWidth}));assert.ok(largura.page<=largura.viewport+1,JSON.stringify(largura));
-  report.resultados.push({formato:mobile?'390px':'1440px',metricas,composicaoConfere:true,historico12Meses:true,contasBuscaFavoritos:true,exportacoes:true,retrabalhoRegistradoEstimadoSeparados:true,semOverflow:true});await ctx.close();
+  const menus=['inicio','lancamentos','caixa','diario','pagar','receber','dre','auditoria','orcamento','planejamento','detalhe','pessoas','config'];
+  assert.deepEqual(await page.locator('#viewTabs [data-view]').evaluateAll(es=>es.map(e=>e.dataset.view)),menus);
+  for(const view of menus){
+    await navegar(page,view);
+    assert.equal(await page.locator('#viewTabs [aria-current="page"]').count(),1,view);
+    assert.equal(await page.locator('.g-kpi').count(),5,view);
+    assert.equal(await page.locator('.g-scope').innerText(),'Impresilk + Universo',view);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),view);
+  }
+  report.resultados.push({formato:mobile?'390px':'1440px',menus:menus.length,quadros:menus.length*5,metricas,composicaoConfere:true,historico12Meses:true,contasBuscaFavoritos:true,exportacoes:true,retrabalhoRegistradoEstimadoSeparados:true,semOverflow:true});await ctx.close();
  }
  assert.deepEqual(report.erros,[]);console.log(JSON.stringify(report,null,2));
 }finally{await fs.writeFile(path.join(OUT,'aceite-browser.json'),JSON.stringify(report,null,2));await browser.close();server.close();}

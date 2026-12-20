@@ -18,6 +18,8 @@
    prédio 3.03). Sócios, empréstimos e projeções não entram. Nada ausente vira zero. */
 import { agregarRecebiveis, diaSP, diasEntre, CORTE_PADRAO } from './recebiveis.mjs';
 
+import {prepararCarteira, detalharCarteira, lerBancosGerencia} from './carteira-gerencia.mjs';
+
 export const GRUPOS = [
   { id: 'producao', rotulo: 'Fornecedores de produção (1.xx)', ncg: true },
   { id: 'apoio', rotulo: 'Apoio e administrativo (2.xx)', ncg: true },
@@ -306,10 +308,13 @@ export async function consultarGiro(sb, _body = {}, agora = new Date()) {
   let historico = null, erroHistorico = null;
   try { historico = await lerHistorico(sb); } catch (e) { erroHistorico = e?.message || 'Histórico indisponível.'; }
   const corte = cfg?.error ? null : cfg?.data?.corte ?? null;
-  const p = agregarPagar({ lista: pag?.data?.valor ?? null, atualizadoEm: pag?.data?.atualizado_em ?? null, corte, agora });
+  const detalhar = _body?.detalhar === true;
+  const pg = detalhar ? prepararCarteira(pag?.data?.valor, 'pagar') : {lista:pag?.data?.valor ?? null};
+  const rc = detalhar ? prepararCarteira(rec?.data?.valor, 'receber') : {lista:rec?.data?.valor ?? null};
+  const p = agregarPagar({ lista: pg.lista, atualizadoEm: pag?.data?.atualizado_em ?? null, corte, agora });
   // Os recebíveis vão até 90 dias depois da carga; as contas a pagar, até 60. Corta os dois no mesmo dia.
   const cargaRef = diaSP(pag?.data?.atualizado_em) || diaSP(rec?.data?.atualizado_em), limite = cargaRef ? somaDias(cargaRef, HORIZONTE_DIAS) : null;
-  const listaRec = rec?.data?.valor, fora = { quantidade: 0, c: 0 };
+  const listaRec = rc.lista, fora = { quantidade: 0, c: 0 };
   const dentro = Array.isArray(listaRec) && limite ? listaRec.filter(x => {
     const v = diaSP(x?.vencimento);
     if (v && v > limite) { const c = cent(x?.valor); if (c != null && c > 0) { fora.quantidade++; fora.c += c; } return false; }
@@ -326,13 +331,20 @@ export async function consultarGiro(sb, _body = {}, agora = new Date()) {
   if (descasadas) avisos.unshift('As cargas do Painel são de horários diferentes: a necessidade de giro junta a receber e a pagar de momentos distintos.');
   return {
     ok: true, versao: 1, fonte: 'capitalGiro',
+    ...(detalhar ? {
+      bancos: await lerBancosGerencia(sb),
+      carteiras: {
+        pagar: detalharCarteira(pg,'pagar',p),
+        receber: detalharCarteira(rc,'receber',agregarRecebiveis({lista:listaRec,atualizadoEm:rec?.data?.atualizado_em ?? null,corte,agora})),
+      },
+    } : {}),
     disponivel: r.disponivel || p.disponivel,
     qualidade: r.disponivel && p.disponivel ? (r.qualidade === 'Apurado' && p.qualidade === 'Apurado' && !descasadas ? 'Apurado' : 'Parcial') : 'Indisponível',
     horizonte: { dias: HORIZONTE_DIAS, ate: limite, receberFora: { quantidade: fora.quantidade, valor: reais(fora.c) } },
     receber, pagar: p,
     ncg: { semEstoque: ncgSemEstoque, receber: r.disponivel ? r.totais.aberto : null, pagarOperacional: p.disponivel ? p.totais.operacional : null },
     avisos: [...avisos, ...(erroHistorico ? ['Histórico: ' + erroHistorico] : []), ...(historico?.invalidos?.length ? [`Histórico: ${historico.invalidos.length} mês(es) gravado(s) com formato inválido ficaram de fora.`] : [])],
-    semanas: semanasCarteira({ receber: Array.isArray(listaRec) ? listaRec : null, pagar: Array.isArray(pag?.data?.valor) ? pag.data.valor : null, receberEm: rec?.data?.atualizado_em ?? null, pagarEm: pag?.data?.atualizado_em ?? null, corte, agora }),
+    semanas: semanasCarteira({ receber: Array.isArray(listaRec) ? listaRec : null, pagar: Array.isArray(pg.lista) ? pg.lista : null, receberEm: rec?.data?.atualizado_em ?? null, pagarEm: pag?.data?.atualizado_em ?? null, corte, agora }),
     historico: historico ? { meses: historico.meses, invalidos: historico.invalidos.length, corteAtual: corte ?? null } : { meses: [], erro: 'leitura', corteAtual: corte ?? null },
   };
 }

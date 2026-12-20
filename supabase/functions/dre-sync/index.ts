@@ -236,6 +236,11 @@ Deno.serve(async (req: Request) => {
       }
       case "indicadores": {
         if (!cracha || !Number.isFinite(cracha.exp) || cracha.exp <= Date.now()/1000) return json({erro:"Entre novamente para consultar os indicadores."},401);
+        // A carteira expandida e os saldos são exclusivos da administração.
+        // A decisão vem da permissão efetiva, nunca de campos enviados pela tela.
+        if (body.fonte === "capitalGiro" && body.detalhar === true && !permissoes.admin) {
+          return json({...await consultarIndicadores(sb,{...body,detalhar:false}), detalheRestrito:true});
+        }
         return json(await consultarIndicadores(sb,body));
       }
       // Histórico de posições (Fase 6.2): só a rotina de coleta grava, numa coleção à parte.

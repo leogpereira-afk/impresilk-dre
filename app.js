@@ -401,7 +401,7 @@ const metric=(label,value,desc,code='',tom='')=>`<${code?'button':'div'} class="
 function escreverRodape(){const el=$$('footMeta');if(!el||!state.D)return;el.textContent=state.view==='dre'&&dreUI.base==='competencia'?`Competência informada por mês · nuvem lida em ${dataBR(state.updated)}. Preenchimento não equivale a fechamento contábil.`:`${state.records.length} registros mensais · ${state.D.accounts.length} contas · ${telaNoAno()?rotuloAno():state.periodo} · ${state.rotuloQualidade||''} · Nuvem lida em ${dataBR(state.updated)}. Valores não conciliados não representam fechamento.`;}
 function regAtual(){return state.records.find(r=>r.label===state.periodo)||null;}
 function boot(D){state.D=D;state.records=(D?.registros||datasetRecords(D||getCurrentData())).filter(r=>!r.apagado);if(!state.periodo)state.periodo=mesHoje();if(!state.comparar&&!(typeof rotaLida!=='undefined'&&rotaLida))state.comparar=state.records.filter(r=>monthSortKey(r.label)<monthSortKey(state.periodo)).at(-1)?.label||'';render();}
-function scopeSession(){sessionDataset=null;if(typeof planoSujo!=='undefined')planoSujo=false;let sub='equipe';try {const raw=AUTH.cracha().split('.')[1];sub=JSON.parse(atob(raw.replace(/-/g,'+').replace(/_/g,'/'))).sub||sub;}catch(_){}const suffix=encodeURIComponent(String(sub));STORE_KEY='dre_v2_data:'+suffix;MONTH_TS_KEY='dre_v2_ts:'+suffix;QUEUE_KEY='dre_v2_queue:'+suffix;servidorLocal=new Map();cacheFalhou=false;state.lidoNuvem=false;state.telaDoAparelho=false;if(typeof CacheDRE!=='undefined')CacheDRE.escopo(suffix);}
+function scopeSession(){globalThis.Gerencia?.limpar();sessionDataset=null;if(typeof planoSujo!=='undefined')planoSujo=false;let sub='equipe';try {const raw=AUTH.cracha().split('.')[1];sub=JSON.parse(atob(raw.replace(/-/g,'+').replace(/_/g,'/'))).sub||sub;}catch(_){}const suffix=encodeURIComponent(String(sub));STORE_KEY='dre_v2_data:'+suffix;MONTH_TS_KEY='dre_v2_ts:'+suffix;QUEUE_KEY='dre_v2_queue:'+suffix;servidorLocal=new Map();cacheFalhou=false;state.lidoNuvem=false;state.telaDoAparelho=false;if(typeof CacheDRE!=='undefined')CacheDRE.escopo(suffix);}
 async function onAuthed(){
   if(!AUTH.temCracha())return;
   const check=await AUTH.conferir();if(check===false){scopeSession();limparCopiaLocal();AUTH.esquecer();return;}
@@ -1063,6 +1063,7 @@ function trocarColeta(bar,classe,html){
   if(foco)bar.querySelector(foco)?.focus?.({preventScroll:true});
 }
 function mostrarColeta(v){
+  state.gColeta=v;
   const bar=$$('coletaBar'),button=$$('syncBtn');if(!bar||!button)return;
   button.disabled=v.pedindo||!v.podeSolicitar||!state.permissoes.edicao;
   button.textContent=v.pedindo?'Enviando pedido…':v.status?.estado==='executando'?'↻ Coletando…':v.status?.estado==='aguardando'?'◷ Solicitado':'↻ Atualizar Mubisys';
@@ -1254,7 +1255,7 @@ async function entradaAoAbrir(){
 async function logout(){let q;try{q=getQueue();}catch(_){q=null;}if(q?.length&&navigator.onLine){try{await trySync();}catch(_){}try{q=getQueue();}catch(_){q=null;}}
  if(q===null&&!confirm('A fila de edições deste aparelho está ilegível. Sair apaga essa fila. Para guardar, cancele e use "Baixar backup do DRE" em Sistemas e configurações. Sair mesmo assim?'))return;
  if(q?.length&&!confirm(`${q.length===1?'Uma edição ainda não chegou':q.length+' edições ainda não chegaram'} à nuvem. Sair apaga ${q.length===1?'essa edição':'essas edições'} deste aparelho. Para guardar, cancele e use "Baixar backup do DRE" em Sistemas e configurações. Sair mesmo assim?`))return;
- globalThis.DREIndicadores?.clear();pararAcompanhamentoColeta();try{globalThis.EntradaGoogle?.aoSair?.();}catch(_){}AUTH.esquecer();await limparCopiaLocal({fila:true});$$('appShell').hidden=true;$$('authOverlay').hidden=false;const pass=$$('loginPass'); if(pass) pass.value='';state.D=null;state.records=[];state.cfg={};state.cfgVersion=null;$$('detailDialog').close();state.permissoes={leitura:true,edicao:false,admin:false};mostrarLogin({senhaAberta:botaoGoogleFalhou,erro:botaoGoogleFalhou?AVISO_BOTAO_GOOGLE:'',google:!botaoGoogleFalhou||botaoGooglePronto});await montarBotaoGoogle();}
+ globalThis.Gerencia?.limpar();globalThis.DREIndicadores?.clear();pararAcompanhamentoColeta();try{globalThis.EntradaGoogle?.aoSair?.();}catch(_){}AUTH.esquecer();await limparCopiaLocal({fila:true});$$('appShell').hidden=true;$$('authOverlay').hidden=false;const pass=$$('loginPass'); if(pass) pass.value='';state.D=null;state.records=[];state.cfg={};state.cfgVersion=null;$$('detailDialog').close();state.permissoes={leitura:true,edicao:false,admin:false};mostrarLogin({senhaAberta:botaoGoogleFalhou,erro:botaoGoogleFalhou?AVISO_BOTAO_GOOGLE:'',google:!botaoGoogleFalhou||botaoGooglePronto});await montarBotaoGoogle();}
 function initApp(){
  if(typeof restaurarRota==='function')restaurarRota();
   const formLogin=$$('loginForm');

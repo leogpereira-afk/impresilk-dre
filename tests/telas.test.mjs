@@ -29,9 +29,9 @@ test('rota por hash abre as telas novas e preserva mês, comparação e base',()
  }
  const c=context('#tela=inexistente&mes=Ago%2F2026');c.run("state.view='inicio';restaurarRota()");assert.equal(c.run('state.view'),'inicio','tela desconhecida não substitui a atual');
 });
-test('menu principal tem seis áreas e preserva o controle mobile',()=>{
+test('menu principal tem treze áreas e preserva o controle mobile',()=>{
  const nav=html.match(/<nav id="viewTabs"[\s\S]*?<\/nav>/)[0];
- assert.deepEqual([...nav.matchAll(/data-view="([a-z]+)"/g)].map(m=>m[1]),['inicio','dre','detalhe','caixa','analises','config']);
+ assert.deepEqual([...nav.matchAll(/data-view="([a-z]+)"/g)].map(m=>m[1]),["inicio", "lancamentos", "caixa", "diario", "pagar", "receber", "dre", "auditoria", "orcamento", "planejamento", "detalhe", "pessoas", "config"]);
  assert.match(html,/id="menuToggle"[^>]*aria-expanded="false"[^>]*aria-controls="menuLateral"/);
 });
 test('telas novas seguem a ordem cards, gráficos e tabela fechada, sem número inventado',()=>{

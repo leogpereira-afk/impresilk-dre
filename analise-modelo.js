@@ -22,22 +22,43 @@ var DREAnalise = (() => {
     variacao:[['resultado',1],['socios',-1],['investimentos',-1],['dividas',-1],['transferencias',-1],['semDetalhamento',-1],['emprestimos',1],['aIdentificar',1],['foraOutras',1]]
   };
   function partes(key,sign=1){return REGRAS[key]?REGRAS[key].flatMap(([k,s])=>partes(k,sign*s)):[[key,sign]];}
+  // Apenas valores monetários da apuração. Percentuais não são aditivos.
+  const rubricasCompetencia=[
+    'deducoes','custos','cmv','bruto','despesasVendas','administrativas','outrasDespesas',
+    'outrasReceitas','equivalencia','operacional','receitasFinanceiras','despesasFinanceiras',
+    'financeiro','antesTributos','tributosLucro','tributosDiferidos','continuadas',
+    'descontinuadas','liquido','da','ebitda'
+  ];
   function fotografia(records,cfg,label,base='caixa',labels=[label]) {
     const itens=labels.map(l=>{
       const reg=records.find(r=>r.label===l)||null,comp=cfg?.demonstrativosCompetencia?.meses?.[l.replace('/','_')]||null;
+      if(base==='competencia'){
+        // A competência não herda o caixa. Sem registro, nem o tratamento do
+        // DAS deve criar zeros. O regime do mês prevalece sobre o da área.
+        const informada=!!comp&&DREModelo.campos.some(({id})=>numero(comp.valores?.[id])!==null);
+        const nome=normal(comp?.regime||cfg?.demonstrativosCompetencia?.regime||'simples').trim();
+        const regime=informada?(nome==='simples nacional'?'simples':nome):null;
+        const c=informada?DREModelo.calcular(comp.valores,{regime}):{};
+        const valores=Object.fromEntries(rubricasCompetencia.map(k=>[k,numero(c[k])]));
+        return {label:l,reg,comp,regime,apuracao:null,valores:{...valores,vendas:numero(c.bruta),
+          receitaLiquida:numero(c.liquida),resultado:valores.liquido,variaveis:null,
+          margemContribuicao:null,fixas:null,variacao:null},fonte:informada?comp:null};
+      }
       const valido=!!reg && ['1','2'].every(code=>numero(reg.cells?.find(c=>c.code===code)?.value)!==null);
       const a=valido?DRESimples.apurar(reg):null;
-      if(base==='competencia'){
-        const c=comp?DREModelo.calcular(comp.valores||{}):{};
-        return {label:l,reg,comp,apuracao:null,valores:{vendas:c.bruta??null,deducoes:c.deducoes??null,receitaLiquida:c.liquida??null,variaveis:null,margemContribuicao:null,fixas:null,ebitda:c.ebitda??null,resultado:c.liquido??null,variacao:null,custos:c.custos??null,cmv:c.cmv??null,bruto:c.bruto??null,administrativas:c.administrativas??null,despesasVendas:c.despesasVendas??null,outrasDespesas:c.outrasDespesas??null},fonte:comp};
-      }
       return {label:l,reg,comp,apuracao:a,valores:{...a?.linhas,deducoes:a?soma([a.linhas.das,a.linhas.impostosVendas,a.linhas.devolucoes]):null},fonte:reg};
     });
     const presentes=itens.filter(i=>i.fonte),escopos=new Set(presentes.map(i=>base==='caixa'?escopo(i.reg):normal(i.comp.company).trim()));
     const mesmoEscopo=escopos.size<=1,keys=new Set(itens.flatMap(i=>Object.keys(i.valores)));
     // Ausência de mês/rubrica não é zero. No mês parcial os valores existentes permanecem visíveis.
     const valores=Object.fromEntries([...keys].map(k=>[k,mesmoEscopo?soma(itens.map(i=>i.valores[k]??null)):null]));
-    const registros=itens.map(i=>i.reg).filter(Boolean),ultimo=itens.at(-1),qualidade=ultimo?.reg?DREFinancas.qualidade(ultimo.reg):null;
+    const registros=itens.map(i=>i.reg).filter(Boolean),ultimo=itens.at(-1);
+    // Fechar ou reabrir grava uma decisão na gestão, sem reescrever a carga.
+    // A decisão formal não substitui os controles de cobertura do ERP.
+    const estadoEfetivo=i=>base==='caixa'
+      ? cfg?.gestao?.['fechamento:'+i.label.replace('/','_')]?.estado??i.reg?.qualidade?.estado
+      : i.comp?.estado;
+    const qualidadeFonte=ultimo?.reg?DREFinancas.qualidade(ultimo.reg):null;
     const cortes=registros.map(r=>r.qualidade?.ate||r.previaERP?.periodo?.ate).filter(Boolean).sort();
     const datas=presentes.map(i=>base==='caixa'?(i.reg.qualidade?.coletadoEm||i.reg.previaERP?.geradoEm||i.reg.atualizadoEm):i.comp.revisadoEm).filter(Boolean).sort();
     const cells=base==='caixa'&&mesmoEscopo?[...new Set(registros.flatMap(r=>(r.cells||[]).map(c=>c.code)))].map(code=>{
@@ -49,9 +70,16 @@ var DREAnalise = (() => {
       const ate=r.qualidade?.ate||r.previaERP?.periodo?.ate,periodo=DREFinancas.periodo(r.label);
       return DREFinancas.qualidade(r).parcial || (!!periodo && !!ate && ate<periodo.ate);
     }):presentes.some(i=>!['preenchido','fechado'].includes(i.comp.estado));
-    const fechado=!parcial&&presentes.length===labels.length&&presentes.length>0&&presentes.every(i=>base==='caixa'?i.reg.qualidade?.estado==='fechado':i.comp.estado==='fechado');
-    const coberturaValidada=presentes.length===labels.length&&presentes.length>0&&base==='caixa'&&presentes.every(i=>DREFinancas.qualidade(i.reg).comparavel);
-    return {label,labels,base,itens,reg:ultimo?.reg||null,comp:ultimo?.comp||null,valores,cells,mesmoEscopo,parcial,fechado,coberturaValidada,qualidade,corte:cortes.at(-1)||null,atualizadoEm:datas.at(-1)||null,cobertura:presentes.length,esperados:labels.length};
+    const integral=mesmoEscopo&&!parcial&&presentes.length===labels.length&&presentes.length>0&&
+      (base!=='caixa'||presentes.every(i=>!!i.apuracao));
+    const fechado=integral&&presentes.every(i=>estadoEfetivo(i)==='fechado');
+    const reaberto=presentes.some(i=>estadoEfetivo(i)==='reaberto');
+    const coberturaValidada=integral&&base==='caixa'&&!reaberto&&presentes.every(i=>DREFinancas.qualidade(i.reg).comparavel);
+    const decisao=base==='caixa'&&ultimo&&estadoEfetivo(ultimo);
+    const qualidade=qualidadeFonte&&['fechado','reaberto'].includes(decisao)&&!qualidadeFonte.parcial?
+      {...qualidadeFonte,estado:decisao,rotulo:decisao==='fechado'?'Fechado':'Reaberto',comparavel:decisao!=='reaberto'&&qualidadeFonte.comparavel}:qualidadeFonte;
+    const regime=base==='competencia'&&itens.length&&itens.every(i=>i.regime===ultimo.regime)?ultimo.regime:null;
+    return {label,labels,base,itens,regime,reg:ultimo?.reg||null,comp:ultimo?.comp||null,valores,cells,mesmoEscopo,parcial,fechado,reaberto,coberturaValidada,qualidade,corte:cortes.at(-1)||null,atualizadoEm:datas.at(-1)||null,cobertura:presentes.length,esperados:labels.length};
   }
   function composicao(foto,key){
     if(foto.base!=='caixa'||!foto.mesmoEscopo)return [];
