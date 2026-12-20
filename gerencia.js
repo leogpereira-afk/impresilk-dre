@@ -35,6 +35,7 @@
     session={};cache.clear();actions=[];params={};current='';state.gColeta=null;focus=null;
     observador?.disconnect();faixaFechada=false;
     window.GDre?.limpar();
+    window.CompetenciaERP?.limpar();
     if($$('pageContent'))$$('pageContent').replaceChildren();
     if($$('detailContent'))$$('detailContent').replaceChildren();
   }
@@ -123,7 +124,7 @@
     const html=cards.map((item,i)=>{
       const {title,value,sub,detail,action}=item;
       const abrir=()=>{
-        const guiaRegra=guia[id][2][i];
+        const guiaRegra=item.regra||guia[id][2][i];
         const conteudo=typeof detail==='function'?detail():detail;
         drawer(title,'<p class="g-note">'+esc(guia[id][1])+'</p><div class="g-valor"><strong>'+esc(value)+'</strong><span>'+esc(sub)+'</span></div>'+
         (action?btn('Ver registros',()=>action(),'g-primary'):'')+(conteudo||'')+
@@ -192,6 +193,7 @@
     return header+legado;
   }
   function aposRender(){
+    window.CompetenciaERP?.carregar(refresh);
     observador?.disconnect();
     const resumo=document.querySelector('.g-resumo'),faixa=document.querySelector('.g-faixa');
     if(resumo&&faixa&&window.IntersectionObserver){

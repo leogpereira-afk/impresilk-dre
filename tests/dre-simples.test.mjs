@@ -213,6 +213,93 @@ test('formulário da competência: oferece o DAS pago só com o mês fechado, e 
  const total=abrir('Ago/2026',REGISTROS.map(r=>r.label!=='Set/2026'?r:{...r,cells:[cel('1','R',100),cel('2','D',1400),cel('2.4','Impostos',1400),cel('2.4.1','DAS',1400)]})).run('__dlg.h');
  assert.match(total,/pago em Set\/2026: R\$\s1\.400,00 \(Impresilk sem guia · Universo sem guia · R\$\s1\.400,00 no DAS e no DARF fora das subcontas, a conferir\)/);assert.match(total,/competenciaUsarDAS/);
 });
+function editorCompetencia(cfg={}){
+ const c=context({cfg}),els=c.els;
+ c.run("state.D={};dreUI.base='competencia';dialog=(t,h)=>{__dlg={t,h}};render=()=>{};cfgConfirmada=()=>{}");
+ c.window={};
+ c.FormData=class {constructor(form){this.form=form;}get(id){return this.form.elements.namedItem(id).value;}};
+ const campos=Object.fromEntries([...c.json('DREModelo.campos').map(x=>x.id),'company','fonte','notas'].map(id=>[id,{value:'',focus(){this.foco=true;}}]));
+ els.competenciaForm={elements:{namedItem:id=>campos[id]}};
+ els.detailDialog={open:true,close(){this.open=false;}};
+ els.detailContent={contains:()=>true};
+ const enviar=()=>els.competenciaForm.onsubmit({preventDefault(){},target:els.competenciaForm});
+ const confirmar=()=>{const target=els.competenciaConfirmar;target.checked=true;target.onchange({target});};
+ return {c,els,campos,enviar,confirmar};
+}
+test('troca do mês na janela redesenha a apuração e o botão abre o mês exibido',()=>{
+ const {c,els}=editorCompetencia();
+ c.run("state.anoTodo=true;state.comparar='Fev/2027';wireDRE()");
+ Object.assign(els.drePeriodo,{validity:{valid:true},value:'2027-02'});
+ els.drePeriodo.onchange({target:els.drePeriodo});
+ assert.match(c.run('__dlg.h'),/Preencher Fev\/2027/);
+ assert.equal(c.run('state.anoTodo'),false);
+ assert.equal(c.run('state.comparar'),'');
+ els.editarCompetencia.onclick();
+ assert.equal(c.run('__dlg.t'),'Competência · Fev/2027');
+});
+test('competência só pré-preenche por solicitação em mês novo e preserva a versão salva',()=>{
+ const {c}=editorCompetencia();
+ c.sugestao={valores:{produtos:1250.44},fonte:'Relatório <OS>',notas:'Revisar essas vendas'};
+ c.run('abrirCompetencia("Set/2026")');
+ assert.match(c.run('__dlg.h'),/name="company" value="Impresilk \+ Universo"/);
+ assert.match(c.run('__dlg.h'),/name="produtos"[^>]* value=""/);
+ c.run('abrirCompetencia("Set/2026","",sugestao)');
+ assert.match(c.run('__dlg.h'),/name="produtos"[^>]* value="1\.250,44"/);
+ assert.match(c.run('__dlg.h'),/Relatório &lt;OS&gt;/);
+ assert.match(c.run('__dlg.h'),/Revisar essas vendas/);
+ assert.deepEqual(c.json('state.cfg'),{});
+ c.set('state.cfg',{demonstrativosCompetencia:{meses:{Set_2026:comp('Set/2026',{produtos:700},'Entidade apurada')}}});
+ c.run('abrirCompetencia("Set/2026","",sugestao)');
+ assert.match(c.run('__dlg.h'),/name="produtos"[^>]* value="700,00"/);
+ assert.match(c.run('__dlg.h'),/Entidade apurada/);
+ assert.doesNotMatch(c.run('__dlg.h'),/Revisar essas vendas/);
+});
+test('competência rejeita valores malformados, revisa pendências e confirma a gravação na nuvem',async()=>{
+ const {c,els,campos,enviar,confirmar}=editorCompetencia();
+ const chamadas=[];
+ let nuvem={};
+ c.api=async(action,body)=>{
+  chamadas.push(action);
+  if(action==='setCfg')nuvem=structuredClone(body.cfg);
+  return {ok:true,cfg:structuredClone(nuvem),atualizadoEm:'versão'};
+ };
+ c.run('abrirCompetencia("Set/2026")');
+ campos.fonte.value='Balancete';campos.company.value='Impresilk + Universo';
+ for(const invalido of ['R$','1,234','1..01','1 2','23.3,90']){
+  campos.produtos.value=invalido;enviar();
+  assert.match(els.competenciaErro.textContent,/Receita de produtos/);
+  assert.equal(c.run('__dlg.t'),'Competência · Set/2026');
+ }
+ campos.produtos.value='R$ 1.234,56';campos.equivalencia.value='−R$ 1,50';
+ enviar();
+ assert.match(c.run('__dlg.h'),/Rubricas pendentes \(14\)/);
+ assert.match(c.run('__dlg.h'),/<li>Receita de serviços<\/li>/);
+ assert.doesNotMatch(c.run('__dlg.h'),/<li>IRPJ|<li>CMV/);
+ await els.competenciaSalvar.onclick();assert.deepEqual(chamadas,[]);
+ confirmar();await els.competenciaSalvar.onclick();
+ assert.deepEqual(chamadas,['getCfg','setCfg','getCfg']);
+ const salvo=c.json('state.cfg.demonstrativosCompetencia.meses.Set_2026');
+ assert.equal(salvo.estado,'parcial');assert.equal(salvo.valores.produtos,1234.56);assert.equal(salvo.valores.equivalencia,-1.5);
+ assert.equal(salvo.valores.servicos,null);assert.equal(els.detailDialog.open,false);
+});
+test('editar competência não grava com outra sessão nem confirma uma leitura divergente',async()=>{
+ for(const troca of [true,false]){
+  const {c,els,campos,enviar,confirmar}=editorCompetencia();
+  const chamadas=[];
+  c.api=async action=>{
+   chamadas.push(action);
+   if(troca)c.run("STORE_KEY+='-outro'");
+   return {ok:true,cfg:{}};
+  };
+  c.run('abrirCompetencia("Set/2026")');
+  campos.fonte.value='Balancete';campos.company.value='Impresilk + Universo';campos.produtos.value='1200';
+  els.competenciaZeros.onclick();assert.equal(campos.tributosLucro.value,'');assert.equal(campos.tributosDiferidos.value,'');
+  enviar();confirmar();await els.competenciaSalvar.onclick();
+  assert.deepEqual(chamadas,troca?['getCfg']:['getCfg','setCfg','getCfg']);
+  assert.deepEqual(c.json('state.cfg'),{});assert.equal(els.detailDialog.open,true);
+  assert.match(els.competenciaSaveErro.textContent,troca?/sessão/:/confirmar/);
+ }
+});
 test('planilha da base de caixa leva a DRE Simples; composição escapa nomes do ERP; apuração não se repete a cada render',()=>{
  const c=context();c.run('download=(n,t)=>{__csv=t}');c.run('exportarDRECSV()');const csv=c.run('__csv');
  assert.match(csv,/DRE Simples \(base de caixa\)/);assert.match(csv,/"\(=\) Margem de contribuição";"5250,00";"52,50%"/);

@@ -37,6 +37,7 @@ import { consultarIndicadores } from "./indicadores.mjs";
 import { gravarPosicao } from "./giro.mjs";
 import { arquivarIntel } from "./intel.mjs";
 import { consultarRetrabalhos } from "./retrabalhos.mjs";
+import { consultarCompetencia, gravarCompetencia, ErroCompetencia } from "./competencia-coleta.mjs";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -193,7 +194,7 @@ Deno.serve(async (req: Request) => {
   if (!cracha && !ehMaquina && !ehColetor) {
     return json({ erro: "Entre no sistema.", semSessao: true }, 401);
   }
-  if (ehColetor && !['ping','list','getCfg','upsert','coletaStatus','coletaIniciar','coletaConcluir','posicoesGravar','intelArquivar'].includes(body.action))
+  if (ehColetor && !['ping','list','getCfg','upsert','coletaStatus','coletaIniciar','coletaConcluir','posicoesGravar','intelArquivar','competenciaColeta'].includes(body.action))
     return json({erro:'A credencial da coleta não permite esta ação.'},403);
 
   try {
@@ -229,6 +230,14 @@ Deno.serve(async (req: Request) => {
     if(["upsert","putPhoto"].includes(body.action) && !permissoes.edicao) return json({erro:"Sem permissão de edição."},403);
     if(["setCfg","delete"].includes(body.action) && !permissoes.admin) return json({erro:"Ação administrativa restrita."},403);
     switch (body.action as string) {
+      case "competenciaColeta": {
+        if (!ehColetor) return json({ erro: "Ação exclusiva da rotina de coleta." }, 403);
+        return json(await gravarCompetencia(sb,body));
+      }
+      case "competenciaFontes": {
+        if (!cracha || !Number.isFinite(cracha.exp) || cracha.exp <= Date.now()/1000) return json({ erro: "Entre novamente para consultar a competência." },401);
+        return json(await consultarCompetencia(sb,body.ano));
+      }
       case "retrabalhos": {
         // Mesmo crachá DRE válido exigido pelos indicadores; token de máquina não abre o PCP.
         if (!cracha || !Number.isFinite(cracha.exp) || cracha.exp <= Date.now()/1000) return json({erro:"Entre novamente para consultar o retrabalho."},401);
@@ -384,6 +393,10 @@ Deno.serve(async (req: Request) => {
         return json({ erro: `Ação desconhecida: ${body.action}` }, 400);
     }
   } catch (e) {
+    if (body.action === "competenciaColeta" || body.action === "competenciaFontes") {
+      if (e instanceof ErroCompetencia) return json({erro:e.message},e.status);
+      return json({erro:"Não foi possível atender à consulta ou à coleta da competência."},503);
+    }
     console.error("[dre-sync] erro:", e);
     return json({ erro: (e as Error)?.message ?? "Erro interno" }, 500);
   }

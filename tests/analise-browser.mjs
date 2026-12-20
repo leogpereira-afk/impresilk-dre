@@ -364,7 +364,58 @@ try{
     assert.equal(await page.locator('.g-scope').innerText(),'Impresilk + Universo',view);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),view);
   }
-  report.resultados.push({formato:mobile?'390px':'1440px',menus:menus.length,quadros:menus.length*5,metricas,composicaoConfere:true,historico12Meses:true,contasBuscaFavoritos:true,exportacoes:true,retrabalhoRegistradoEstimadoSeparados:true,semOverflow:true});await ctx.close();
+  // Setembro ainda não tem revisão. Trazer apenas referências e títulos sintéticos.
+  const servidorOriginal=srv.responder;
+  const ate='2026-09-22',em=ate+'T10:00:00Z';
+  srv.responder=async(url,body)=>body.action==='competenciaFontes'?{ok:true,versao:1,meses:body.ano===2026?{
+    '2026-09':{entregas:{valor:1500.12,quantidade:2,ate,em},
+      fiscal:{valor:1200.45,produtos:800.45,producao:800.45,revenda:0,servicos:400,quantidade:5,revisar:0,ate,em},
+      gastos:{mes:'2026-09',desde:'2025-08-01',ate,em,linhas:[
+        {codigo:'2.1.4',origem:'2.1.4',nome:'Salário fictício',centavos:10011,n:1,pendente:false},
+        {codigo:'2.5.4',origem:'2.5.4',nome:'Serviço fictício',centavos:5000,n:1,pendente:true}
+      ]}}
+  }:{} }:servidorOriginal(url,body);
+  await navegar(page,'dre');
+  await page.evaluate(()=>{CompetenciaERP.limpar();selecionarPeriodo('Set/2026');});
+  await page.locator('[data-a-base="competencia"]').click();
+  await estabilizar(page);
+  await page.locator('[data-a-dre-modo="detalhada"]').click();
+  const valorPrev=()=>page.locator('tr[data-rubrica="saldoParcial"]').innerText();
+  assert.match(await valorPrev(),/1\.400,01/);
+  assert.equal(await page.locator('tr[data-rubrica="resultado"]').count(),0);
+  await page.locator('[data-a-grupo="pessoal"]').click();
+  await page.locator('[data-a-interna="2.1.4"]').first().click();
+  assert.match(await page.locator('#detailContent').innerText(),/100,11/);
+  await page.locator('#detailClose').click();await estabilizar(page);
+  const fonte=page.locator('.ce-opcoes select[aria-label="Exibir"]');
+  await fonte.selectOption('fiscal');
+  assert.match(await valorPrev(),/1\.100,34/);
+  assert.equal(srv.cfg.demonstrativosCompetencia.meses.Set_2026,undefined);
+  await page.getByRole('button',{name:'Revisar com valores das notas'}).click();
+  const form=page.locator('#competenciaForm');
+  assert.equal(await form.locator('[name="company"]').inputValue(),'Impresilk + Universo');
+  assert.equal(await form.locator('[name="produtos"]').inputValue(),'800,45');
+  assert.equal(await form.locator('[name="cmv"]').inputValue(),'');
+  await form.locator('[name="outrasVendas"]').fill('0,00');
+  await form.locator('button[type="submit"]').click();
+  assert.equal(await page.locator('#competenciaSalvar').isDisabled(),true);
+  await page.locator('#competenciaConfirmar').check();
+  await page.locator('#competenciaSalvar').click();
+  await page.locator('#detailDialog').waitFor({state:'hidden',timeout:5000});
+  await estabilizar(page);
+  assert.equal(srv.cfg.demonstrativosCompetencia.meses.Set_2026.valores.produtos,800.45);
+  assert.equal(srv.cfg.demonstrativosCompetencia.meses.Set_2026.valores.cmv,null);
+  assert.equal(await fonte.inputValue(),'revisada');
+  assert.match(await page.locator('[data-rubrica="vendas"]').innerText(),/1\.200,45/);
+  await page.evaluate(()=>selecionarPeriodo('Ago/2026'));
+  assert.match(await page.locator('.av-cmv summary').innerText(),/1\.234,56/);
+  await page.evaluate(()=>selecionarPeriodo('Set/2026'));
+  assert.match(await page.locator('[data-rubrica="vendas"]').innerText(),/1\.200,45/);
+  await fonte.selectOption('entregas');
+  assert.match(await valorPrev(),/1\.400,01/);
+  assert.equal(await page.locator('.ce-opcoes button.g-primary').innerText(),'Revisar Set/2026');
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  report.resultados.push({competenciaRevisada:true,formato:mobile?'390px':'1440px',menus:menus.length,quadros:menus.length*5,metricas,composicaoConfere:true,historico12Meses:true,contasBuscaFavoritos:true,exportacoes:true,retrabalhoRegistradoEstimadoSeparados:true,semOverflow:true});await ctx.close();
  }
  assert.deepEqual(report.erros,[]);console.log(JSON.stringify(report,null,2));
 }finally{await fs.writeFile(path.join(OUT,'aceite-browser.json'),JSON.stringify(report,null,2));await browser.close();server.close();}

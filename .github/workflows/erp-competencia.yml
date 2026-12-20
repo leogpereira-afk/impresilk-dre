@@ -1,0 +1,39 @@
+name: Prévia da DRE por competência
+on:
+  # A implantação inicial também executa a coleta, somente com o marcador
+  # explícito no commit da rotina. Outras publicações da DRE não a disparam.
+  push:
+    branches: [main]
+    paths: ['.github/workflows/erp-competencia.yml']
+  schedule:
+    # 04h35 em Brasília. Não concorre com a previsão de caixa das 06h.
+    - cron: '35 7 * * *'
+  workflow_dispatch:
+    inputs:
+      publicar:
+        description: 'Atualizar somente a prévia por competência após validar os títulos'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: erp-competencia
+  cancel-in-progress: false
+jobs:
+  competencia:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (vars.DRE_SYNC_ENABLED == 'true' &&
+       (github.event_name == 'schedule' || contains(github.event.head_commit.message, '[coletar-competencia]')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validar coleta, deduplicação e proteção de dados
+        run: python3 -m unittest discover -s tests -p 'test_erp_competencia.py'
+      - name: Consultar Mubisys e consolidar por competência
+        env:
+          TZ: America/Sao_Paulo
+          DRE_MACHINE_TOKEN: ${{ secrets.DRE_MACHINE_TOKEN }}
+          DRE_PUBLISH: ${{ github.event_name != 'workflow_dispatch' && '1' || inputs.publicar && '1' || '0' }}
+        run: python3 scripts/erp_competencia.py

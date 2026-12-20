@@ -79,6 +79,7 @@
   }
   function cards(c){
     const {f}=c,v=f.valores,caixa=f.base==='caixa',p=ImpresilkAnalise.referencia(f),e=equilibrio(c);
+    if(f.previa)return CompetenciaERP.cards(c);
     const valid=f.mesmoEscopo&&f.cobertura===f.esperados;
     const nota=info((caixa?'Mubisys · Caixa gerencial':'Competência revisada')+' · '+periodo(f)+' · '+f.cobertura+'/'+f.esperados+' meses · '+fmtData(f.atualizadoEm));
     const valor=k=>v[k]!=null?money(v[k]):valid?'Não apurado':'Carga incompleta';
@@ -93,6 +94,9 @@
         (!caixa?info('A abertura segue apenas as rubricas registradas na apuração. '+(f.comp?.fonte||'Sem fonte complementar.')):'')+
         (valid&&a.length?c.table(['Conta','Componente','Parcela'],a.map(x=>['<button type="button" class="g-btn" data-a-conta="'+esc(x.code)+'">'+esc(x.code)+'</button>',esc(x.name),fmt(x.valor)])):'');
     }
+    if(!caixa)return [['vendas','Receita bruta'],['resultado','Resultado líquido'],['receitaLiquida','Receita líquida'],['bruto','Resultado bruto'],['ebitda','EBITDA']].map(([k,title])=>({
+      title,value:valor(k),sub:k==='vendas'?periodo(f):prop(k),detail:()=>abrir(k),regra:'Apuração informada pelo financeiro. Campos sem valor continuam em aberto.'
+    }));
     const peso=pct(c,v.pessoal,v.vendas);
     return [
       {title:caixa?'Receita bruta recebida':'Receita bruta',value:valor('vendas'),sub:periodo(f)+(f.parcial?' · parcial':''),detail:()=>abrir('vendas')},
@@ -105,7 +109,7 @@
   function dashboard(c){
     const result=cards(c)[1],a=GTesouraria.alerta(c);
     const {pagar:p,receber:r,error}=GOperacao.posicao(c);
-    const cardsDash=[...GTesouraria.dashboard(c),...GOperacao.dashboard(c),{...result,title:'Resultado do período',action:()=>c.go('dre',{modo:'detalhada'})}];
+    const cardsDash=[...GTesouraria.dashboard(c),...GOperacao.dashboard(c),{...result,title:c.f.previa?'Saldo parcial':'Resultado do período',action:()=>c.go('dre',{modo:'detalhada'})}];
     const tarefas=[];
     if(a&&a.minimo<(a.reserva??0))tarefas.push(['Semana '+a.semana,a.reserva==null?'Saldo projetado negativo':'Saldo abaixo da reserva',a.necessidade??-a.minimo,'Tesouraria','Conferir a semana',()=>c.go('planejamento',{semana:a.semana})]);
     if(p.vencido>0)tarefas.push([data(p.base),'Compromissos vencidos',p.vencido,'Contas a pagar','Revisar vencimentos',()=>c.go('pagar',{faixa:'vencido'})]);
@@ -152,6 +156,7 @@
     const inicio=ImpresilkAnalise.inicioIntervalo(),[mes,ano]=c.periodo.split('/');
     const alterar=l=>{ImpresilkAnalise.definirIntervalo(l);c.refresh();};
     const intervalo=!c.ano&&mes!=='Jan'?c.select('Desde',[['','Mês selecionado'],...PT_MON.slice(0,PT_MON.indexOf(mes)).map(x=>[x+'/'+ano,x+'/'+ano])],inicio||'',alterar)+(inicio?c.btn('Limpar intervalo ×',()=>alterar('')):''):'';
+    if(c.f.base==='competencia'&&window.CompetenciaERP)return CompetenciaERP.filtros(c,intervalo);
     return '<div class="g-filtros" aria-label="Consultas vinculadas">'+opcoes.map(([ico,label,fn])=>c.btn(label,fn).replace('>'+label,'>'+c.ic(ico)+label)).join('')+intervalo+'</div>';
   }
 

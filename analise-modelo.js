@@ -29,10 +29,14 @@ var DREAnalise = (() => {
     'financeiro','antesTributos','tributosLucro','tributosDiferidos','continuadas',
     'descontinuadas','liquido','da','ebitda'
   ];
-  function fotografia(records,cfg,label,base='caixa',labels=[label]) {
+  function fotografia(records,cfg,label,base='caixa',labels=[label],resolverPrevia=null) {
     const itens=labels.map(l=>{
       const reg=records.find(r=>r.label===l)||null,comp=cfg?.demonstrativosCompetencia?.meses?.[l.replace('/','_')]||null;
       if(base==='competencia'){
+        if(resolverPrevia){
+          const a=resolverPrevia(l);
+          return {label:l,reg,comp:a,regime:null,apuracao:null,valores:a.gerencial,fonte:a.presente?a:null};
+        }
         // A competência não herda o caixa. Sem registro, nem o tratamento do
         // DAS deve criar zeros. O regime do mês prevalece sobre o da área.
         const informada=!!comp&&DREModelo.campos.some(({id})=>numero(comp.valores?.[id])!==null);
@@ -59,7 +63,7 @@ var DREAnalise = (() => {
       ? cfg?.gestao?.['fechamento:'+i.label.replace('/','_')]?.estado??i.reg?.qualidade?.estado
       : i.comp?.estado;
     const qualidadeFonte=ultimo?.reg?DREFinancas.qualidade(ultimo.reg):null;
-    const cortes=registros.map(r=>r.qualidade?.ate||r.previaERP?.periodo?.ate).filter(Boolean).sort();
+    const cortes=(base==='caixa'?registros.map(r=>r.qualidade?.ate||r.previaERP?.periodo?.ate):presentes.map(i=>i.comp?.corte)).filter(Boolean).sort();
     const datas=presentes.map(i=>base==='caixa'?(i.reg.qualidade?.coletadoEm||i.reg.previaERP?.geradoEm||i.reg.atualizadoEm):i.comp.revisadoEm).filter(Boolean).sort();
     const cells=base==='caixa'&&mesmoEscopo?[...new Set(registros.flatMap(r=>(r.cells||[]).map(c=>c.code)))].map(code=>{
       const rows=itens.map(i=>i.reg?.cells?.find(c=>c.code===code));
@@ -69,7 +73,7 @@ var DREAnalise = (() => {
     const parcial=base==='caixa'?registros.some(r=>{
       const ate=r.qualidade?.ate||r.previaERP?.periodo?.ate,periodo=DREFinancas.periodo(r.label);
       return DREFinancas.qualidade(r).parcial || (!!periodo && !!ate && ate<periodo.ate);
-    }):presentes.some(i=>!['preenchido','fechado'].includes(i.comp.estado));
+    }):presentes.some(i=>i.comp.previa?i.comp.parcial:!['preenchido','fechado'].includes(i.comp.estado));
     const integral=mesmoEscopo&&!parcial&&presentes.length===labels.length&&presentes.length>0&&
       (base!=='caixa'||presentes.every(i=>!!i.apuracao));
     const fechado=integral&&presentes.every(i=>estadoEfetivo(i)==='fechado');
@@ -79,7 +83,7 @@ var DREAnalise = (() => {
     const qualidade=qualidadeFonte&&['fechado','reaberto'].includes(decisao)&&!qualidadeFonte.parcial?
       {...qualidadeFonte,estado:decisao,rotulo:decisao==='fechado'?'Fechado':'Reaberto',comparavel:decisao!=='reaberto'&&qualidadeFonte.comparavel}:qualidadeFonte;
     const regime=base==='competencia'&&itens.length&&itens.every(i=>i.regime===ultimo.regime)?ultimo.regime:null;
-    return {label,labels,base,itens,regime,reg:ultimo?.reg||null,comp:ultimo?.comp||null,valores,cells,mesmoEscopo,parcial,fechado,reaberto,coberturaValidada,qualidade,corte:cortes.at(-1)||null,atualizadoEm:datas.at(-1)||null,cobertura:presentes.length,esperados:labels.length};
+    return {label,labels,base,itens,regime,previa:base==='competencia'&&ultimo?.comp?.previa?ultimo.comp.tipo:null,reg:ultimo?.reg||null,comp:ultimo?.comp||null,valores,cells,mesmoEscopo,parcial,fechado,reaberto,coberturaValidada,qualidade,corte:cortes.at(-1)||null,atualizadoEm:datas.at(-1)||null,cobertura:presentes.length,esperados:labels.length};
   }
   function composicao(foto,key){
     if(foto.base!=='caixa'||!foto.mesmoEscopo)return [];
@@ -176,7 +180,22 @@ var DREAnalise = (() => {
     }));
     return {grupos:parcelas,porConta,variadas};
   }
+  function internasPrevia(f){
+    const grupos={};
+    for(const {comp} of f.itens)for(const [k,lista] of Object.entries(comp.grupos)){
+      const indice=grupos[k]??=new Map();
+      for(const linha of lista){
+        const item=indice.get(linha.id)||{...linha,valor:0,n:0};
+        item.valor=soma([item.valor,linha.valor]);
+        item.n+=linha.n||0;
+        indice.set(linha.id,item);
+      }
+    }
+    return Object.fromEntries(Object.entries(grupos).map(([k,lista])=>[k,[...lista.values()].map(i=>
+      f.valores[k]==null?{...i,valor:null,incompleto:true}:i)]));
+  }
   function internasCompetencia(f){
+    if(f.previa)return internasPrevia(f);
     const grupos={vendas:[],deducoes:[],custos:[]};
     if(!f.mesmoEscopo||!f.cobertura)return grupos;
     const parcela=(id,valor,name=DREModelo.campos.find(c=>c.id===id).nome)=>({
@@ -208,7 +227,7 @@ var DREAnalise = (() => {
   function comparar(atual,anterior,key){
     const a=atual?.valores[key],b=anterior?.valores[key],s1=atual?.itens.map(i=>i.fonte).filter(Boolean),s2=anterior?.itens.map(i=>i.fonte).filter(Boolean);
     const scope=x=>atual.base==='caixa'?escopo(x):normal(x?.company).trim();
-    const valido=numero(a)!==null&&numero(b)!==null&&atual.base===anterior.base&&atual.mesmoEscopo&&anterior.mesmoEscopo&&s1?.length&&s2?.length&&normal(s1[0]?.company).trim()&&normal(s2[0]?.company).trim()&&scope(s1[0])===scope(s2[0]);
+    const valido=numero(a)!==null&&numero(b)!==null&&atual.base===anterior.base&&atual.previa===anterior.previa&&atual.mesmoEscopo&&anterior.mesmoEscopo&&s1?.length&&s2?.length&&normal(s1[0]?.company).trim()&&normal(s2[0]?.company).trim()&&scope(s1[0])===scope(s2[0]);
     const parcial=!!(atual?.parcial||anterior?.parcial);
     const comparavel=!!valido&&!parcial;
     const delta=comparavel?soma([a,-b]):null;

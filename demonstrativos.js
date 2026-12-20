@@ -166,10 +166,27 @@ function renderDRE(){
 }
 function wireDRE(){
  if($$('dreContasCSV'))$$('dreContasCSV').onclick=()=>{const reg=regAtual(),rows=[['Contas registradas',state.periodo,reg?.company||''],['Natureza','Código','Conta','Valor R$','Percentual do total'],...['1','2'].flatMap(code=>{const c=F.composicao(reg,code);return c.itens.map(x=>[code==='1'?'Entrada':'Saída',x.code,x.name,x.value==null?'Não apurado':x.value.toFixed(2).replace('.',','),x.value!=null&&c.total?(x.value/c.total*100).toFixed(2).replace('.',','):'Não apurado']);})];download('contas-dre-'+safeId(state.periodo)+'.csv','\ufeff'+rows.map(r=>r.map(celulaCSV).join(';')).join('\n'),'text/csv');};
- if($$('drePeriodo'))$$('drePeriodo').onchange=e=>{if(!e.target.validity.valid||!e.target.value)return;const [y,m]=e.target.value.split('-');state.periodo=PT_MON[Number(m)-1]+'/'+y;if(typeof ligarAno==='function')ligarAno(false);render();};
- document.querySelectorAll('[data-dre-base]').forEach(b=>b.onclick=()=>{dreUI.base=b.dataset.dreBase;render();});
- if($$('dreDetalhar'))$$('dreDetalhar').onchange=e=>{dreUI.detalhar=e.target.checked;render();};
- if($$('editarCompetencia'))$$('editarCompetencia').onclick=()=>abrirCompetencia(state.periodo);
+ // A apuração também abre dentro do diálogo. render() sozinho só troca o painel de fundo.
+ const atualizarApuracao=(origem,periodo)=>{
+  const noDialogo=$$('detailDialog')?.open&&$$('detailContent')?.contains?.(origem);
+  if(periodo)selecionarPeriodo(periodo);
+  else render();
+  if(noDialogo){
+   dialog('Apuração e revisões',renderDRE());
+   wireDRE();
+  }
+ };
+ if($$('drePeriodo'))$$('drePeriodo').onchange=e=>{
+  if(!e.target.validity.valid||!e.target.value)return;
+  const [y,m]=e.target.value.split('-');
+  atualizarApuracao(e.target,PT_MON[Number(m)-1]+'/'+y);
+ };
+ document.querySelectorAll('[data-dre-base]').forEach(b=>b.onclick=()=>{dreUI.base=b.dataset.dreBase;atualizarApuracao(b);});
+ if($$('dreDetalhar'))$$('dreDetalhar').onchange=e=>{dreUI.detalhar=e.target.checked;atualizarApuracao(e.target);};
+ if($$('editarCompetencia')){
+  const mes=state.periodo;
+  $$('editarCompetencia').onclick=()=>abrirCompetencia(mes);
+ }
  if($$('dreMesAtual'))$$('dreMesAtual').onclick=()=>{const wrap=document.querySelector('.dre-table-wrap'),cell=wrap?.querySelector('thead .selected-month');if(wrap&&cell)wrap.scrollTo({left:Math.max(0,cell.offsetLeft-wrap.querySelector('th').offsetWidth),behavior:'smooth'});};
  if($$('drePrint'))$$('drePrint').onclick=()=>exportarCFO({tipo:typeof gestaoUI!=='undefined'&&gestaoUI.dre==='mes'?'mensal':'anual',periodo:state.periodo,base:dreUI.base},$$('drePrint'));
  if($$('dreCSV'))$$('dreCSV').onclick=()=>exportarDRECSV();
@@ -179,16 +196,27 @@ function wireDRE(){
  document.querySelectorAll('[data-dre-ir]').forEach(b=>b.onclick=()=>{const id=b.dataset.dreIr;if(typeof selecionarPeriodo==='function')selecionarPeriodo(b.dataset.periodo);requestAnimationFrame(()=>{const d=document.querySelector('.dre-composicao');if(!d)return;d.open=true;const tb=d.querySelector(`tbody[data-dre-linha="${CSS.escape(id)}"]`);tb?.scrollIntoView({block:'start'});tb?.querySelector?.('button')?.focus?.({preventScroll:true});});});
  document.querySelectorAll('[data-dre-origem]').forEach(b=>b.onclick=()=>{const det=document.querySelector('.dre-composicao');if(!det)return;det.open=true;det.scrollIntoView({behavior:'smooth',block:'start'});det.querySelector('summary')?.focus();});
 }
-function abrirCompetencia(label,foco=''){
- if(!state.permissoes.admin)return;
+function abrirCompetencia(label,foco='',sugestao=null){
+ if(!state.permissoes?.admin)return;
  const session=STORE_KEY;const id=safeId(label),original=structuredClone(DRECompetencia.obter(state.cfg,id));
- let draft=original||{label,company:'',fonte:'',notas:'',valores:{}};
+ // O preenchimento externo só é solicitado pela ação explícita do usuário. Uma revisão salva tem precedência.
+ let draft=original||{label,company:'Impresilk + Universo',fonte:'',notas:'',valores:{}};
+ let aviso='';
+ if(sugestao&&original)aviso='Este mês já tem uma apuração. Mantivemos os valores salvos.';
+ else if(sugestao){
+  try{
+   draft={...draft,fonte:String(sugestao.fonte??''),notas:String(sugestao.notas??''),valores:DREModelo.validar(sugestao.valores)};
+   aviso='Rascunho pré-preenchido. Confira a origem e os valores antes de salvar. Complete os campos que ficaram em branco.';
+  }catch(err){aviso='Não foi possível pré-preencher. '+err.message;}
+ }
  const grupos=[...new Set(DREModelo.campos.map(c=>c.grupo))];
  const lerValor=raw=>{
-  const s=String(raw??'').trim();
+  const s=String(raw??'').trim().replace(/−/g,'-');
   if(!s)return null;
-  if(!/\d/.test(s))throw new Error('Confira o valor em reais.');
-  return parseNum(s);
+  const valor=s.replace(/^(-?)\s*R\$\s*/,'$1');
+  if(!/^-?(?:\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[,.]\d{1,2})?)$/.test(valor))
+   throw new Error('Use um valor em reais com até duas casas decimais, como 1.234,56.');
+  return parseNum(valor);
  };
  // Sem "name": os saldos auxiliares não entram no FormData nem na revisão.
  const auxiliares=[['cmvInicial','Estoque inicial'],['cmvCompras','Compras líquidas'],['cmvFinal','Estoque final']];
@@ -203,7 +231,9 @@ function abrirCompetencia(label,foco=''){
  const podeUsarDAS=!!dasRef.reg&&dasRef.guia.temGuia&&!dasRef.parcial&&dasRef.guia.total>0;
  const refDAS=`<p class="${podeUsarDAS?'note':'hint'}">${esc(dreDASTexto(label,dasRef))} ${podeUsarDAS?'<button type="button" id="competenciaUsarDAS">Usar em “Tributos sobre vendas”</button> Some o ISS pago fora do DAS, se houver; ICMS e DIFAL das compras entram nos custos.':''} No Simples, IRPJ e CSLL ficam vazios: já estão no DAS.</p>`;
  const mostrar=()=>{
- dialog('Competência · '+label,`<form id="competenciaForm"><p>Informe valores reconhecidos neste mês. Receber uma venda antiga ou pagar uma compra não define a competência. Use a apuração, o balancete ou registros conferidos.</p>${refDAS}<div class="form-grid"><label>Empresas incluídas<input name="company" value="${esc(draft.company)}" placeholder="Ex.: Impresilk + Universo" required maxlength="200"></label><label>Fonte da apuração<input name="fonte" value="${esc(draft.fonte)}" placeholder="Ex.: balancete revisado de setembro" required maxlength="300"></label></div>${grupos.map(g=>`<fieldset class="competencia-group"><legend>${esc(g)}</legend><div class="form-grid">${DREModelo.campos.filter(c=>c.grupo===g).map(c=>`<label>${esc(c.nome)} (R$)<input name="${c.id}" type="text" inputmode="decimal" value="${draft.valores[c.id]==null?'':fmtValor(draft.valores[c.id])}" placeholder="Não informado" maxlength="24"><small>${esc(c.ajuda)}</small></label>`).join('')}</div>${g==='Custos das vendas'?calculadora:''}</fieldset>`).join('')}<button type="button" id="competenciaZeros">Marcar campos vazios como zero, exceto CMV</button><label>Notas e critérios<textarea name="notas" rows="3" maxlength="3000">${esc(draft.notas)}</textarea></label><p id="competenciaErro" class="neg" role="alert"></p><div class="actions"><button class="primary" type="submit">Revisar valores antes de salvar</button><button id="competenciaCancelar" type="button">Cancelar</button></div></form>`);
+ dialog('Competência · '+label,`<form id="competenciaForm">
+  ${aviso?`<p class="note">${esc(aviso)}</p>`:''}
+  <p>Informe as receitas e despesas reconhecidas em ${esc(label)}, mesmo quando o pagamento ocorre em outro mês. Deixe em branco o que falta apurar. Use zero apenas para valores conferidos ou que não se aplicam.</p>${refDAS}<div class="form-grid"><label>Empresas incluídas<input name="company" value="${esc(draft.company)}" placeholder="Ex.: Impresilk + Universo" required maxlength="200"></label><label>Fonte da apuração<input name="fonte" value="${esc(draft.fonte)}" placeholder="Ex.: balancete revisado de setembro" required maxlength="300"></label></div>${grupos.map(g=>`<fieldset class="competencia-group"><legend>${esc(g)}</legend><div class="form-grid">${DREModelo.campos.filter(c=>c.grupo===g).map(c=>`<label>${esc(c.nome)} (R$)<input name="${c.id}" type="text" inputmode="decimal" value="${draft.valores[c.id]==null?'':fmtValor(draft.valores[c.id])}" placeholder="Não informado" maxlength="24"><small>${esc(c.ajuda)}</small></label>`).join('')}</div>${g==='Custos das vendas'?calculadora:''}</fieldset>`).join('')}<button type="button" id="competenciaZeros">Zerar rubricas pendentes sem valor</button><label>Notas e critérios<textarea name="notas" rows="3" maxlength="3000">${esc(draft.notas)}</textarea></label><p id="competenciaErro" class="neg" role="alert"></p><div class="actions"><button class="primary" type="submit">Revisar valores antes de salvar</button><button id="competenciaCancelar" type="button">Cancelar</button></div></form>`);
  $$('competenciaCancelar').onclick=()=>$$('detailDialog').close();
  if($$('competenciaUsarDAS'))$$('competenciaUsarDAS').onclick=()=>{const el=$$('competenciaForm').elements.namedItem('tributosVendas'),novo=fmtValor(dasRef.guia.total);if(String(el.value||'').trim()&&el.value!==novo&&!confirm(`Trocar ${el.value} por ${novo}? O valor digitado pode incluir o ISS fora do DAS.`))return;el.value=novo;el.focus();toast('Simples pago (DAS e DARF) colocado em Tributos sobre vendas. Confira antes de salvar.');};
  const campo=id=>$$('competenciaForm').elements.namedItem(id);
@@ -229,23 +259,85 @@ function abrirCompetencia(label,foco=''){
  if(foco==='cmv')cmv.focus();
  $$('competenciaZeros').onclick=()=>{
   const manterCustos=cmv.value.trim()!=='';
-  for(const c of DREModelo.campos){
-   if(c.opcional||(manterCustos&&c.id==='custos'))continue;
+  for(const c of DREModelo.pendentes({})){
+   if(manterCustos&&c.id==='custos')continue;
    const el=campo(c.id);if(!el.value.trim())el.value='0,00';
   }
-  toast(manterCustos?'Campos vazios zerados. Confira o CMV e informe o custo total das vendas.':'Campos vazios zerados. O CMV foi preservado.');
+  toast(manterCustos?'Informe o custo total, incluindo o CMV. As outras pendências foram zeradas.':'Pendências zeradas. O CMV e os tributos já incluídos no DAS foram preservados.');
  };
- $$('competenciaForm').onsubmit=e=>{e.preventDefault();try{const fd=new FormData(e.target),valores={};for(const c of DREModelo.campos)valores[c.id]=lerValor(fd.get(c.id));draft={...draft,label,company:String(fd.get('company')).trim(),fonte:String(fd.get('fonte')).trim(),notas:String(fd.get('notas')),valores:DREModelo.validar(valores)};if(!draft.company||!draft.fonte)throw new Error('Informe empresas e fonte da apuração.');if(Object.values(draft.valores).every(v=>v==null))throw new Error('Preencha ao menos uma rubrica.');revisar();}catch(err){$$('competenciaErro').textContent=err.message;}};
+ $$('competenciaForm').onsubmit=e=>{
+  e.preventDefault();
+  let campoAtual=null;
+  try{
+   const fd=new FormData(e.target),valores={};
+   for(const c of DREModelo.campos){
+    campoAtual=c;
+    valores[c.id]=lerValor(fd.get(c.id));
+   }
+   campoAtual=null;
+   draft={...draft,label,company:String(fd.get('company')??'').trim(),fonte:String(fd.get('fonte')??'').trim(),notas:String(fd.get('notas')??''),valores:DREModelo.validar(valores)};
+   if(!draft.company||!draft.fonte)throw new Error('Informe empresas e fonte da apuração.');
+   if(Object.values(draft.valores).every(v=>v==null))throw new Error('Preencha ao menos uma rubrica.');
+   revisar();
+  }catch(err){
+   $$('competenciaErro').textContent=(campoAtual?campoAtual.nome+' · ':'')+err.message;
+   if(campoAtual){
+    const el=campo(campoAtual.id);
+    el.focus();
+    el.setCustomValidity?.(err.message);
+    el.reportValidity?.();
+    el.setCustomValidity?.('');
+   }
+  }
+ };
  };
  const revisar=()=>{
   const calc=DREModelo.calcular(draft.valores),pendentes=DREModelo.pendentes(draft.valores);
   const notaCMV=calc.cmv==null?'':calc.custos==null?' O CMV foi informado. Falta o custo total das vendas para apurar o lucro.':' O custo total das vendas já deve incluir o CMV.';
-  dialog('Conferir competência · '+label,`<p><b>${esc(draft.company)}</b><br>Fonte: ${esc(draft.fonte)}</p><p class="note">${pendentes.length?`${pendentes.length} rubricas sem valor. O mês será salvo como parcial.`:'Rubricas necessárias preenchidas. Confira a apuração com a contabilidade.'}${notaCMV}</p><div class="table-scroll"><table><thead><tr><th scope="col">Rubrica</th><th scope="col" class="num">Na nuvem</th><th scope="col" class="num">Nova versão</th></tr></thead><tbody>${DREModelo.campos.map(c=>`<tr><th scope="row">${esc(c.nome)}</th><td class="num">${valorDRE(original?.valores?.[c.id])}</td><td class="num">${valorDRE(draft.valores[c.id])}</td></tr>`).join('')}</tbody></table></div>${linha('Receita líquida',calc.liquida??'Não apurado',false,'',tomDoValor('liquida',calc.liquida))}${linha('Lucro / prejuízo líquido',calc.liquido??'Não apurado',true,'',tomDoValor('liquido',calc.liquido))}<label class="check-label"><input id="competenciaConfirmar" type="checkbox">Conferi o mês, as empresas, a fonte e os valores desta apuração.</label><p id="competenciaSaveErro" class="neg" role="alert"></p><div class="actions"><button id="competenciaSalvar" class="primary" disabled>Salvar competência na nuvem</button><button id="competenciaVoltar">Voltar e ajustar</button><button id="competenciaCopia">Baixar cópia desta edição</button></div>`);
+  const status=pendentes.length?'O mês será salvo como parcial. Os totais que dependem de valores em branco ficam sem apuração.':'Rubricas necessárias preenchidas. Confira a apuração com a contabilidade.';
+  const faltam=pendentes.length?`<details><summary>Rubricas pendentes (${pendentes.length})</summary><ul>${pendentes.map(c=>`<li>${esc(c.nome)}</li>`).join('')}</ul></details>`:'';
+  dialog('Conferir competência · '+label,`<p><b>${esc(draft.company)}</b><br>Fonte: ${esc(draft.fonte)}</p>
+   ${draft.notas?`<p>${esc(draft.notas)}</p>`:''}<p class="note">${status}${notaCMV}</p>${faltam}
+   <div class="table-scroll"><table><thead><tr><th scope="col">Rubrica</th><th scope="col" class="num">Na nuvem</th><th scope="col" class="num">Nova versão</th></tr></thead><tbody>${DREModelo.campos.map(c=>`<tr><th scope="row">${esc(c.nome)}</th><td class="num">${valorDRE(original?.valores?.[c.id])}</td><td class="num">${valorDRE(draft.valores[c.id])}</td></tr>`).join('')}</tbody></table></div>${linha('Receita líquida',calc.liquida??'Não apurado',false,'',tomDoValor('liquida',calc.liquida))}${linha('Lucro / prejuízo líquido',calc.liquido??'Não apurado',true,'',tomDoValor('liquido',calc.liquido))}<label class="check-label"><input id="competenciaConfirmar" type="checkbox">Conferi o mês, as empresas, a fonte e os valores desta apuração.</label><p id="competenciaSaveErro" class="neg" role="alert"></p><div class="actions"><button id="competenciaSalvar" class="primary" disabled>Salvar competência na nuvem</button><button id="competenciaVoltar">Voltar e ajustar</button><button id="competenciaCopia">Baixar cópia desta edição</button></div>`);
   const registro={...draft,revisao:crypto.randomUUID(),revisadoEm:new Date().toISOString()};
-  $$('competenciaConfirmar').onchange=e=>$$('competenciaSalvar').disabled=!e.target.checked;
-  $$('competenciaVoltar').onclick=mostrar;
+  const btn=$$('competenciaSalvar'),confirmar=$$('competenciaConfirmar'),voltar=$$('competenciaVoltar'),erro=$$('competenciaSaveErro');
+  confirmar.onchange=()=>btn.disabled=!confirmar.checked;
+  voltar.onclick=mostrar;
   $$('competenciaCopia').onclick=()=>download('competencia-'+id+'.json',JSON.stringify(registro,null,2));
-  $$('competenciaSalvar').onclick=async()=>{if(!$$('competenciaConfirmar').checked)return;const btn=$$('competenciaSalvar');btn.disabled=true;$$('competenciaVoltar').disabled=true;$$('competenciaConfirmar').disabled=true;try{const res=await DRECompetencia.salvar({api,admin:state.permissoes.admin,id,original,registro});if(session!==STORE_KEY||!state.D)return;state.cfg=res.cfg;state.cfgVersion=res.atualizadoEm;if(typeof cfgConfirmada==='function')cfgConfirmada();$$('detailDialog').close();render();toast('Competência de '+label+' salva e confirmada na nuvem.');}catch(err){if($$('competenciaSaveErro'))$$('competenciaSaveErro').textContent=err.message;else toast(err.message,'err');btn.disabled=false;if($$('competenciaVoltar'))$$('competenciaVoltar').disabled=false;if($$('competenciaConfirmar'))$$('competenciaConfirmar').disabled=false;}};
+  const mesmaSessao=()=>session===STORE_KEY&&state.permissoes?.admin&&state.D;
+  const conferirSessao=()=>{
+   if(!mesmaSessao())throw new Error('A sessão ou o acesso mudou. Abra a apuração novamente.');
+  };
+  const apiDaSessao=async(...args)=>{
+   conferirSessao();
+   const res=await api(...args);
+   conferirSessao();
+   return res;
+  };
+  btn.onclick=async()=>{
+   if(btn.disabled||!confirmar.checked)return;
+   btn.disabled=voltar.disabled=confirmar.disabled=true;
+   erro.textContent='';
+   try{
+    await DRECompetencia.salvar({api:apiDaSessao,admin:state.permissoes.admin,id,original,registro});
+    // Releitura por revisão. Se a comunicação cair, tentar de novo mantém o mesmo ID.
+    const res=await apiDaSessao('getCfg');
+    if(!res?.ok||DRECompetencia.obter(res.cfg,id)?.revisao!==registro.revisao)
+     throw new Error('Não foi possível confirmar esta revisão na nuvem. Confira a versão do mês antes de tentar novamente.');
+    state.cfg=res.cfg;state.cfgVersion=res.atualizadoEm;
+    if(typeof cfgConfirmada==='function')cfgConfirmada();
+   }catch(err){
+    if($$('competenciaSalvar')===btn){
+     erro.textContent=err.message;
+     btn.disabled=voltar.disabled=confirmar.disabled=false;
+    }else if(mesmaSessao())toast(err.message,'err');
+    return;
+   }
+   window.CompetenciaERP?.aposSalvar();
+   if($$('competenciaSalvar')===btn)$$('detailDialog').close();
+   render();
+   toast('Competência de '+label+' salva e confirmada na nuvem.');
+  };
  };
  mostrar();
 }

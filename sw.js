@@ -2,7 +2,7 @@
 //
 // ▶ A cada mudança nos arquivos, SUBA o número do CACHE (v1 → v2 → …). No
 //   evento "activate", limpar somente versões anteriores do DRE.
-const CACHE = 'dre-shell-v160';
+const CACHE = 'dre-shell-v161';
 
 // O MESMO número precisa estar no ?v= dos <link>/<script> do index.html. O
 // Service Worker só manda no que passa por ele; o cache HTTP do navegador é
@@ -15,7 +15,7 @@ const V = CACHE.split('-v')[1];
 // é guardado.
 const SHELL = [
   `./gerencia-guia.js?v=${V}`, `./gerencia-operacao.js?v=${V}`, `./gerencia-tesouraria.js?v=${V}`, `./gerencia-controle.js?v=${V}`, `./gerencia-dre.js?v=${V}`, `./gerencia.js?v=${V}`, `./gerencia.css?v=${V}`,
-  `./analise-modelo.js?v=${V}`, `./analise-ui.js?v=${V}`, `./analise.css?v=${V}`,
+  `./analise-modelo.js?v=${V}`, `./competencia-erp.js?v=${V}`, `./analise-ui.js?v=${V}`, `./analise.css?v=${V}`,
   `./permutas.js?v=${V}`,
   `./silk-design.css?v=${V}`, `./dre-3d.css?v=${V}`, `./silk-compacto.webp?v=${V}`,
   `./plano-contas.js?v=${V}`,

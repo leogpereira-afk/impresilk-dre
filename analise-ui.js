@@ -33,7 +33,7 @@
   let janela=null;
   const inicioIntervalo=()=>state.view==='dre'&&!telaNoAno()&&janela?.fim===state.periodo&&janela.base===dreUI.base?janela.inicio:null;
   const labels=()=>inicioIntervalo()?PT_MON.slice(PT_MON.indexOf(inicioIntervalo().split('/')[0]),PT_MON.indexOf(state.periodo.split('/')[0])+1).map(m=>m+'/'+state.periodo.split('/')[1]):telaNoAno()?PT_MON.slice(0,PT_MON.indexOf(state.periodo.split('/')[0])+1).map(m=>m+'/'+state.periodo.split('/')[1]):[state.periodo];
-  const foto=(label=state.periodo,ls=labels())=>M.fotografia(state.records,state.cfg,label,dreUI.base,ls);
+  const foto=(label=state.periodo,ls=labels())=>M.fotografia(state.records,state.cfg,label,dreUI.base,ls,window.CompetenciaERP?.resolver());
   const exibido=v=>M.numero(v)==null?null:Math.abs(v)<.05?0:v;
   const pct=v=>exibido(v)===null?'—':exibido(v).toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1})+'%';
   const br=v=>v==null?'—':money(v),dt=v=>/^\d{4}-\d{2}-\d{2}/.test(v||'')?v.slice(0,10).split('-').reverse().join('/'):'Não informada';
@@ -47,6 +47,7 @@
     if(!f.mesmoEscopo)return 'Escopos diferentes · conferir';
     if(f.cobertura<f.esperados)return `Carga incompleta · ${f.cobertura}/${f.esperados} meses`;
     if(f.base==='caixa'&&f.valores.variacao==null)return 'Totais a conferir';
+    if(f.previa)return 'Prévia gerencial'+(f.parcial?' · parcial':'')+(f.corte?' até '+dt(f.corte).slice(0,5):'');
     if(f.fechado)return 'Fechado';
     if(f.reaberto)return f.labels.length>1?'Inclui mês reaberto':'Reaberto';
     if(f.parcial)return 'Parcial'+(f.corte?' até '+dt(f.corte).slice(0,5):' · a validar');
@@ -57,9 +58,11 @@
   const btn=(label,attr='',cls='')=>`<button type="button" class="a-button ${cls}" ${attr}>${esc(label)}</button>`;
   const painel=(title,body,action='',icone='')=>`<section class="a-painel"><header><h2>${vigIcone(icone)}${esc(title)}</h2>${action}</header>${body}</section>`;
   const go=(v,label)=>btn(label,`data-go="${v}"`);
-  function contexto(f){return `<div class="a-contexto"><span class="a-badge ${f.parcial?'a-parcial':''}">${esc(status(f))}</span><span>${esc(titulo(f))} · ${f.base==='caixa'?'Caixa gerencial':'Competência informada'}</span><span>${vigIcone('relogio')}Atualização · ${esc(dataHora(f.atualizadoEm))}</span></div>`;}
+  function contexto(f){return `<div class="a-contexto"><span class="a-badge ${f.parcial?'a-parcial':''}">${esc(status(f))}</span><span>${esc(titulo(f))} · ${f.base==='caixa'?'Caixa gerencial':f.previa?'Competência · '+CompetenciaERP.baseNome(f.previa):'Competência informada'}</span><span>${vigIcone('relogio')}Atualização · ${esc(dataHora(f.atualizadoEm))}</span></div>`;}
   function base(f,principal=false){return `<div class="a-toolbar"><div class="a-segment" role="group" aria-label="Base da análise">${['caixa','competencia'].map(b=>btn(b==='caixa'?'Caixa':'Competência',`data-a-base="${b}" aria-pressed="${f.base===b}"`)).join('')}</div>${principal?compararEscolha(f):''}<div class="a-export">${btn('↓ CSV','data-a-export="csv"')}${btn('↓ PDF','data-a-export="pdf"')}</div></div>`;}
-  function notas(f){return `<details class="a-notas"><summary>ⓘ Como interpretar os números</summary><p>${f.base==='caixa'?'Receita e resultado seguem os recebimentos e pagamentos classificados na DRE gerencial de caixa. Compras pagas não equivalem ao custo contábil do que foi vendido.':'Competência usa a apuração revisada existente; valores ausentes permanecem sem apuração. Ela não é distribuída automaticamente pelas contas de caixa.'}</p><p>Contas pai já incluem suas filhas. A composição desconta os valores das filhas para evitar duplicidade. Fechado só aparece quando o fechamento está registrado. Dados de períodos parciais podem mudar.</p><p>Com um período parcial, o painel mostra os dois valores sem calcular a diferença. A variação percentual exige referência positiva.</p><p>A análise vertical mostra o valor como percentual da receita bruta da mesma base e do mesmo período. No acumulado, usamos os totais do período. A análise horizontal compara os períodos selecionados. Se a receita ou a referência não for positiva, o respectivo percentual fica em branco ou aparece como “—”.</p><p>Retrabalho é uma análise do custo identificado: ele não é descontado novamente da DRE. Estimativas e custos registrados aparecem separados. Valores ausentes são mostrados como “—”.</p>${!f.mesmoEscopo?'<p>Os períodos têm escopos diferentes; os totais conjuntos foram suspensos.</p>':''}</details>`;}
+  function notas(f){
+    if(f.previa)return '<details class="a-notas"><summary>Como interpretar a prévia</summary><p>A referência de 100% é '+esc(CompetenciaERP.baseNome(f.previa))+'. Os títulos que compõem a DRE entram pela competência indicada, independentemente da baixa. O saldo parcial desconta os gastos identificados uma única vez.</p><p>Os valores abaixo do saldo servem para conferência e não foram deduzidos. A apuração do financeiro exige revisão de estoques, tributos e ajustes do período. A variação requer datas completas e referência positiva.</p></details>';
+    return `<details class="a-notas"><summary>ⓘ Como interpretar os números</summary><p>${f.base==='caixa'?'Receita e resultado seguem os recebimentos e pagamentos classificados na DRE gerencial de caixa. Compras pagas não equivalem ao custo contábil do que foi vendido.':'Competência usa a apuração revisada existente; valores ausentes permanecem sem apuração. Ela não é distribuída automaticamente pelas contas de caixa.'}</p><p>Contas pai já incluem suas filhas. A composição desconta os valores das filhas para evitar duplicidade. Fechado só aparece quando o fechamento está registrado. Dados de períodos parciais podem mudar.</p><p>Com um período parcial, o painel mostra os dois valores sem calcular a diferença. A variação percentual exige referência positiva.</p><p>A análise vertical mostra o valor como percentual da receita bruta da mesma base e do mesmo período. No acumulado, usamos os totais do período. A análise horizontal compara os períodos selecionados. Se a receita ou a referência não for positiva, o respectivo percentual fica em branco ou aparece como “—”.</p><p>Retrabalho é uma análise do custo identificado: ele não é descontado novamente da DRE. Estimativas e custos registrados aparecem separados. Valores ausentes são mostrados como “—”.</p>${!f.mesmoEscopo?'<p>Os períodos têm escopos diferentes; os totais conjuntos foram suspensos.</p>':''}</details>`;}
   function ranking(f){return M.composicao(f,'fixas').concat(M.composicao(f,'variaveis'),M.composicao(f,'deducoes'),M.composicao(f,'despesasFinanceiras')).reduce((rows,r)=>{const root=f.cells.filter(c=>r.code===c.code||r.code.startsWith(c.code+'.')).filter(c=>c.code.split('.').length===2)[0],code=root?.code||r.code;const old=rows.get(code)||{code,name:root?.name||r.name,valor:0};old.valor+=Math.round(r.valor*100);rows.set(code,old);return rows;},new Map());}
   function listaRanking(f,limite=3){const rows=[...ranking(f).values()].sort((a,b)=>b.valor-a.valor).slice(0,limite),max=Math.max(1,...rows.map(r=>r.valor));return rows.length?`<div class="a-ranking">${rows.map((r,i)=>`<button data-a-conta="${esc(r.code)}"><span class="a-rank-n">${i+1}</span><span><b>${esc(r.name)}</b><small>${esc(r.code)}</small><i style="--largura:${Math.max(0,r.valor/max*100)}%"></i></span><strong>${esc(br(r.valor/100))}${peso(f,r.valor/100)}</strong></button>`).join('')}</div>`:'<p class="a-muted">Sem composição por conta nesta base.</p>';}
   function ilustraArea(area){
@@ -200,7 +203,7 @@
   }
   function compararEscolha(f,automatico=false){
     const ano=telaNoAno(), atual=ano?f.label.split('/')[1]:f.label;
-    const origem=f.base==='competencia'?Object.values(state.cfg.demonstrativosCompetencia?.meses||{}):state.records;
+    const origem=f.base==='competencia'&&!f.previa?Object.values(state.cfg.demonstrativosCompetencia?.meses||{}):state.records;
     const opcoes=ano?anosComparaveis().map(String):origem.map(r=>r?.label).filter(l=>F.periodo(l));
     const valor=ano?String(anoComparado()||''):state.comparar||'';
     const diferente=l=>ano?l!==atual:monthSortKey(l)!==monthSortKey(atual);
@@ -276,20 +279,21 @@
     const aviso=!f.cobertura||!f.mesmoEscopo||f.cobertura!==f.esperados||v.resultado==null;
     return `<div class="a-app vig-inicio">${base(f,true)}${contexto(f)}${avisoReferencia(f,p)}
       <div class="a-kpis">
-      ${metrica(f,p,'vendas','Receita bruta')}
-      ${metrica(f,p,'margemContribuicao','Margem de contribuição')}
-      ${metrica(f,p,'resultado',resultado)}
-      ${metrica(f,p,'variacao','Variação de caixa')}</div>
+      ${metrica(f,p,'vendas',f.previa?CompetenciaERP.baseNome(f.previa):'Receita bruta')}
+      ${f.previa&&f.cobertura?metrica(f,p,'gastos','Gastos identificados'):f.base==='competencia'&&!f.previa?metrica(f,p,'receitaLiquida','Receita líquida'):metrica(f,p,'margemContribuicao','Margem de contribuição')}
+      ${f.previa?metrica(f,p,'saldoParcial','Saldo parcial'):metrica(f,p,'resultado',resultado)}
+      ${f.previa?metrica(f,p,'pendentes','Sem competência'):f.base==='competencia'?metrica(f,p,'bruto','Resultado bruto'):metrica(f,p,'variacao','Variação de caixa')}</div>
       ${blocoCMV(f)}${mostrarPonte(f)}
-      ${f.base==='competencia'&&aviso?`<div class="vig-aviso">Confira a apuração por competência para este período. ${btn('Ver apuração','data-a-legado="dre"')}</div>`:''}
+      ${f.previa?'<div class="vig-aviso">Prévia antes de estoques, CMV e ajustes. '+go('dre','Conferir fontes')+'</div>':f.base==='competencia'&&aviso?`<div class="vig-aviso">Confira a apuração por competência para este período. ${btn('Ver apuração','data-a-legado="dre"')}</div>`:''}
       <div class="a-dupla">
-      ${painel('Maiores despesas',f.base==='caixa'&&!aviso?listaRanking(f):'<p class="a-muted">'+(f.base==='caixa'?'Confira a cobertura antes de ordenar as despesas.':'O detalhamento por conta está disponível na base Caixa.')+'</p>',f.base==='caixa'?go('detalhe','Explorar contas →'):'','despesas')}
+      ${painel('Maiores despesas',f.previa?CompetenciaERP.detalhar(f,'gastos'):f.base==='caixa'&&!aviso?listaRanking(f):'<p class="a-muted">'+(f.base==='caixa'?'Confira a cobertura antes de ordenar as despesas.':'O detalhamento por conta está disponível na base Caixa.')+'</p>',f.base==='caixa'?go('detalhe','Explorar contas →'):'','despesas')}
       <section class="a-painel"><header><h2>${vigIcone('retrabalho')}Retrabalho no período</h2></header><div id="vigRetrabalho">${resumoRetrabalho(f)}</div></section></div>
       <nav class="a-atalhos vig-rotas" aria-label="Investigar o período">${go('dre','Resultado detalhado →')}${go('detalhe','Plano de Contas →')}${go('cfo','Análise CFO →')}${go('dfc','Fluxo de Caixa →')}</nav>
       ${notas(f)}</div>`;
   }
 
   function linhas(f,comCaixa=true){
+    if(f.previa)return CompetenciaERP.linhas(f.previa);
     if(f.base==='competencia')return [['vendas','Receita bruta',1],['deducoes','Deduções',-1],['receitaLiquida','Receita líquida',1],['custos','Custo total das vendas',-1],['cmv','CMV · já incluído nos custos',0],['bruto','Lucro bruto',1],['despesasVendas','Despesas com vendas',-1],['administrativas','Despesas administrativas',-1],['outrasDespesas','Outras despesas operacionais',-1],
       ['outrasReceitas','Outras receitas operacionais',1],['equivalencia','Equivalência patrimonial',1],['operacional','Resultado operacional',1],
       ['receitasFinanceiras','Receitas financeiras',1],['despesasFinanceiras','Despesas financeiras',-1],['financeiro','Resultado financeiro',1],
@@ -302,11 +306,11 @@
   }
   const modos={detalhada:'DRE Detalhada',vertical:'Análise vertical',horizontal:'Análise horizontal',graficos:'Gráficos',ano:'Tabela anual',cascata:'Cascata e comparação'};
   const percentual=(f,v)=>pct(M.participacao(v,f.valores.vendas));
-  const peso=(f,v)=>M.numero(v)==null?'':`<small class="av-peso" title="Participação na receita bruta do período">${esc(percentual(f,v))}</small>`;
-  const legendaPeso=(f,v)=>M.numero(v)==null?'':f.valores.vendas>0?percentual(f,v)+' da receita bruta':'Sem receita bruta positiva';
+  const peso=(f,v)=>M.numero(v)==null?'':`<small class="av-peso" title="Participação na base do período">${esc(percentual(f,v))}</small>`;
+  const legendaPeso=(f,v)=>M.numero(v)==null?'':f.valores.vendas>0?percentual(f,v)+(f.previa?' da referência':' da receita bruta'):'Sem receita bruta positiva';
   const pp=v=>mudanca(v).replace('%',' p.p.');
   const mudanca=v=>(exibido(v)>0?'+':'')+pct(v);
-  const subtotal=k=>['operacional','financeiro','antesTributos','continuadas','resultado','variacao','margemContribuicao','receitaLiquida','ebitda','bruto'].includes(k);
+  const subtotal=k=>['gastos','saldoParcial','operacional','financeiro','antesTributos','continuadas','resultado','variacao','margemContribuicao','receitaLiquida','ebitda','bruto'].includes(k);
   const anoDe=f=>f.label.split('/')[1];
   const fotoMes=l=>foto(l,[l]);
   const mesesDoAno=f=>PT_MON.map(m=>fotoMes(m+'/'+anoDe(f)));
@@ -317,7 +321,7 @@
     return foto(ls.at(-1),ls);
   }
   function blocoCMV(f){
-    const comp=f.base==='competencia'?f:M.fotografia(state.records,state.cfg,f.label,'competencia',f.labels);
+    const comp=f.base==='competencia'&&!f.previa?f:M.fotografia(state.records,state.cfg,f.label,'competencia',f.labels);
     const v=comp.valores.cmv,n=comp.itens.filter(i=>i.valores.cmv!=null).length;
     const empresa=comp.itens.find(i=>i.comp)?.comp.company;
     const estado=!comp.mesmoEscopo?'Empresas diferentes':v!=null?br(v):n?n+' de '+comp.esperados+' meses':'Não informado';
@@ -380,7 +384,7 @@
     const titulos={deducoes:'Deduções da receita',receitaLiquida:'Receita operacional líquida'};
     let indiceCaixa=0;
     return rows.filter(([k])=>k!=='cmv').map(([k,t,sinal,caixa],i)=>{
-      const operador=subtotal(k)?'=':sinal<0?'−':'+';
+      const operador=subtotal(k)?'=':sinal===0?'i':sinal<0?'−':'+';
       const nome=titulos[k]||t;
       return {k,t:nome,caixa,codigo:caixa?'C'+(++indiceCaixa):(i+1)+'.0',descricao:'('+operador+') '+nome.toLocaleUpperCase('pt-BR')};
     });
@@ -545,10 +549,10 @@
     const anual=modo==='ano',av=modo==='vertical',ah=modo==='horizontal';
     const {pares,matriz}=d;
     const totais=anual?colunasAno(f,p):[];
-    const legenda=anual?'Valores em reais e participação na receita bruta do mês.':av?'Cada mês usa a própria receita bruta como 100%.':
+    const legenda=f.previa&&!ah?'Percentuais sobre a referência de cada mês. As linhas após o saldo ficam fora do cálculo.':anual?'Valores em reais e participação na receita bruta do mês.':av?'Cada mês usa a própria receita bruta como 100%.':
       d.anterior?'Variação em relação ao mês anterior. Janeiro usa dezembro do ano anterior.':'Variação em relação ao mesmo mês de '+anoDe(p)+'.';
     const saltos=`<div class="av-saltos" hidden>${btn('← Jan','data-a-salto="inicio" aria-label="Ir para janeiro"')}${btn('Dez →','data-a-salto="fim" aria-label="Ir para dezembro"')}</div>`;
-    const tituloMatriz=anual?'Resultado ao longo do ano':av?'Participação mês a mês':'Variação mês a mês';
+    const tituloMatriz=anual?(f.previa?'Prévia ao longo do ano':'Resultado ao longo do ano'):av?'Participação mês a mês':'Variação mês a mês';
     function celula({k,t,item},m,r,total=false){
       const a=leituraDRE(m,r,k,item);
       const pesoMes=ah?mudanca(a.horizontal):pct(a.vertical);
@@ -575,9 +579,10 @@
 
   function quadroDRE(f,p,rows,modo){
     const vertical=modo==='vertical';
-    const info=vertical?'Cada valor é dividido pela receita bruta do próprio período.'+(p?' A diferença é dada em pontos percentuais.':''):
+    const info=f.previa?(vertical?'Cada valor usa a referência do próprio período como base de 100%.':'A variação compara valores da mesma origem. Períodos parciais aparecem sem diferença.') :vertical?'Cada valor é dividido pela receita bruta do próprio período.'+(p?' A diferença é dada em pontos percentuais.':''):
       'Quanto cada valor mudou em relação à referência. Sob cada valor, veja o peso na receita bruta. A variação percentual exige referência positiva.';
-    const colunas=vertical?[titulo(f),'% da receita',...(p?[titulo(p),'% da receita','Diferença (p.p.)']:[])]:[titulo(p),titulo(f),'Variação R$','Variação %'];
+    const nomePeso=f.previa?'% da referência':'% da receita';
+    const colunas=vertical?[titulo(f),nomePeso,...(p?[titulo(p),nomePeso,'Diferença (p.p.)']:[])]:[titulo(p),titulo(f),'Variação R$','Variação %'];
     const corpo=rows.map(l=>{
       const a=leituraDRE(f,p,l.k,l.item);
       const atual=esc(br(a.valor))+(a.incompleto&&a.valor!=null?' †':'');
@@ -590,7 +595,7 @@
     }).join('');
     const aviso=p&&(f.parcial||p.parcial)?'Período parcial. A diferença só aparece com dois períodos completos.':
       p&&!p.cobertura?'Sem dados na referência. Escolha outro período em Comparar.':'';
-    return painel(vertical?'Peso na receita bruta':'Variação entre períodos',`<p class="a-muted av-info">${esc(info)}</p>
+    return painel(vertical?(f.previa?'Peso na referência':'Peso na receita bruta'):'Variação entre períodos',`<p class="a-muted av-info">${esc(info)}</p>
       ${aviso?`<p class="a-badge a-parcial">${esc(aviso)}</p>`:''}
       <div class="a-table-scroll av-scroll" tabindex="0" role="region" aria-label="${modos[modo]}"><table class="a-table av-tabela av-periodo ${vertical?'av-vertical':'av-horizontal'}">
       <thead><tr><th scope="col">${cabecalhoPlano}</th>${colunas.map(c=>`<th scope="col">${esc(c)}</th>`).join('')}</tr></thead>
@@ -598,18 +603,18 @@
       ${corpo.includes(' †')?'<p class="a-muted">† Subtotal dos meses com registro na conta. A variação fica em aberto quando a cobertura é incompleta.</p>':''}`,'',modo);
   }
   function detalhadaGerencial(f,p,rows){
-    return painel('Composição do resultado',`<div class="a-table-scroll av-scroll" tabindex="0" role="region" aria-label="Detalhamento da DRE"><table class="a-table av-tabela av-periodo g-analitica">
-    <thead><tr><th scope="col">${cabecalhoPlano}</th><th scope="col">Conta original</th><th scope="col">${esc(titulo(f))}</th><th scope="col">% receita</th>${p?'<th scope="col">'+esc(titulo(p))+'</th><th scope="col">Diferença</th>':''}</tr></thead>
+    return painel(f.previa?'Composição da prévia':'Composição do resultado',`<div class="a-table-scroll av-scroll" tabindex="0" role="region" aria-label="Detalhamento da DRE"><table class="a-table av-tabela av-periodo g-analitica">
+    <thead><tr><th scope="col">${cabecalhoPlano}</th><th scope="col">Conta original</th><th scope="col">${esc(titulo(f))}</th><th scope="col">${f.previa?'% referência':'% receita'}</th>${p?'<th scope="col">'+esc(titulo(p))+'</th><th scope="col">Diferença</th>':''}</tr></thead>
     <tbody>${rows.map(l=>{
       const a=leituraDRE(f,p,l.k,l.item);
-      return `<tr ${classeLinha(l)}><th scope="row">${nomeInterna(l,f)}</th><td>${esc(l.item?.code||'—')}</td>
+      return `<tr ${classeLinha(l)}><th scope="row">${nomeInterna(l,f)}</th><td>${esc(l.item?.origem||l.item?.code||'—')}</td>
       <td>${esc(br(a.valor))}${a.incompleto&&a.valor!=null?' †':''}</td><td class="av-fracao">${esc(pct(a.vertical))}</td>
       ${p?'<td>'+esc(br(a.referencia))+'</td><td>'+esc(br(a.delta))+'</td>':''}</tr>`;
-    }).join('')}</tbody></table></div><p class="a-muted">As parcelas próprias já integram os totais. † Indica subtotal com cobertura parcial.</p>`);
+    }).join('')}</tbody></table></div><p class="a-muted">${f.previa?'As linhas após o saldo servem para conferência.':'As parcelas próprias já integram os totais.'} † Indica subtotal com cobertura parcial.</p>`);
   }
   function graficosGerenciais(f,p){
     const meses=(inicioIntervalo()?f.labels.map(fotoMes):mesesDoAno(f)).filter(m=>m.cobertura&&monthSortKey(m.label)<=monthSortKey(f.label));
-    const serie=[['vendas','Receita bruta'],['resultado','Resultado']];
+    const serie=f.previa?[['vendas',CompetenciaERP.baseNome(f.previa)],['saldoParcial','Saldo parcial']]:[['vendas','Receita bruta'],['resultado','Resultado']];
     const nums=meses.flatMap(m=>serie.map(([k])=>m.valores[k])).filter(Number.isFinite);
     if(!nums.length)return vazio('Sem série para o período','Confira a base selecionada e a cobertura.');
     const min=Math.min(0,...nums),max=Math.max(1,...nums),x=l=>42+PT_MON.indexOf(l.split('/')[0])*51,y=v=>24+164*(max-v)/(max-min);
@@ -620,11 +625,12 @@
       }).join(' ');
       return `<g class="g-line${i}"><path stroke="currentColor" stroke-width="3" fill="none" d="${d}"/>${meses.filter(m=>m.valores[k]!=null).map(m=>`<circle cx="${x(m.label)}" cy="${y(m.valores[k])}" fill="currentColor" r="4"><title>${esc(t+' · '+m.label+' · '+br(m.valores[k]))}</title></circle>`).join('')}</g>`;
     }).join('');
-    const serieHtml=`<div class="g-chart"><span class="g-line0">● Receita bruta</span> <span class="g-line1">● Resultado</span>
+    const serieHtml=`<div class="g-chart"><span class="g-line0">● ${esc(serie[0][1])}</span> <span class="g-line1">● ${esc(serie[1][1])}</span>
       <svg viewBox="0 0 650 225" role="img" aria-label="Receita e resultado mensais em reais. Valores na tabela abaixo."><path stroke="currentColor" opacity=".3" d="M36 ${y(0)}H617"/><text y="${y(0)+3}" x="15" fill="currentColor">0</text>
       ${linhas}${PT_MON.map((m,i)=>`<text x="${42+51*i}" y="215" fill="currentColor" text-anchor="middle">${m}</text>`).join('')}</svg>
-      <details><summary>Ver tabela e abrir mês</summary><div class="a-table-scroll"><table class="a-table"><thead><tr><th>Mês</th><th>Receita</th><th>Resultado</th></tr></thead>
+      <details><summary>Ver tabela e abrir mês</summary><div class="a-table-scroll"><table class="a-table"><thead><tr><th>Mês</th><th>${esc(serie[0][1])}</th><th>${esc(serie[1][1])}</th></tr></thead>
       <tbody>${meses.map(m=>`<tr><th>${esc(m.label)}${m.parcial?' *':''}</th>${serie.map(([k])=>`<td>${btn(br(m.valores[k]),'data-a-mes-rubrica="'+esc(m.label)+'|'+k+'"')}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details><small>* Período parcial · valores em reais.</small></div>`;
+    if(f.previa)return '<div class="a-dupla">'+painel('Evolução em '+anoDe(f),serieHtml)+painel('Gastos identificados',CompetenciaERP.detalhar(f,'gastos'))+'</div>';
     const impactos=window.GDre?.impactos(f,p,'margemContribuicao').slice(0,6)||[];
     const comp=impactos.length>0,items=comp?impactos:M.composicao(f,'variaveis').slice(0,6);
     const maior=Math.max(1,...items.map(i=>Math.abs(i.delta??i.valor)));
@@ -649,7 +655,7 @@
     }else{
       const secoes=principaisDRE(rows);
       const max=Math.max(1,...rows.map(([k])=>Math.abs(f.valores[k]||0)));
-      corpo=painel('Do faturamento ao resultado',`<p class="a-muted">${esc(titulo(f))}${p?' comparado a '+esc(titulo(p))+(f.parcial||p.parcial?' · período parcial, sem variação':''):''} · % da receita bruta</p>
+      corpo=painel(f.previa?'Da referência ao saldo parcial':'Do faturamento ao resultado',`<p class="a-muted">${esc(titulo(f))}${p?' comparado a '+esc(titulo(p))+(f.parcial||p.parcial?' · período parcial, sem variação':''):''} · % da ${f.previa?'referência':'receita bruta'}</p>
         <div class="a-cascata">${rows.map(([k,t,s])=>{
           const v=f.valores[k],d=p?M.comparar(f,p,k):null,secao=secoes.find(l=>l.k===k);
           return (secao?.codigo==='C1'?'<h3 class="av-divisor">Após o resultado · Movimentações de caixa</h3>':'')+`<button data-a-rubrica="${k}" class="a-cascata-linha ${subtotal(k)?'a-subtotal':k==='cmv'?'av-parcela':''}">
@@ -757,7 +763,12 @@
     }else if(tipo==='rubrica'){
       const secao=principaisDRE(linhas(f)).find(l=>l.k===id),total=f.valores[id];
       title=secao?secao.codigo+' · '+secao.t:id;
-      html=`<div class="a-detail-total"><span>${esc(titulo(f))} · ${f.base==='caixa'?'Caixa':'Competência'}</span><strong>${esc(br(total))}</strong>${peso(f,total)}</div>${f.base==='caixa'?composicaoDaRubrica(f,id):'<p>A origem desta apuração é por rubrica. Não há rateio por conta na base de competência.</p>'}`;
+      html=`<div class="a-detail-total"><span>${esc(titulo(f))} · ${f.base==='caixa'?'Caixa':'Competência'}</span><strong>${esc(br(total))}</strong>${peso(f,total)}</div>${f.previa?CompetenciaERP.detalhar(f,id):f.base==='caixa'?composicaoDaRubrica(f,id):'<p>A origem desta apuração é por rubrica. Não há rateio por conta na base de competência.</p>'}`;
+    }else if(tipo==='conta'&&f.previa){
+      const i=ui.interna;
+      title=id+' · '+(i?.name||'Conta');
+      html='<p>'+esc(titulo(f))+' · Prévia por competência</p><h3>'+esc(br(i?.valor))+'</h3>'+
+        '<p>'+esc((i?.n||0)+(i?.n===1?' título':' títulos')+' · Código de origem '+(i?.origem||'não informado'))+'</p><p>O valor se restringe à parcela desta linha. Consulte o lançamento original no Mubisys para revisar a competência.</p>';
     }else if(tipo==='conta'){
       const misturada=nomeMudou(f,id),celula=f.cells.find(c=>c.code===id)||PlanoContas.catalogo(state.records,anoDe(f),f.label).find(c=>c.code===id);
       const c=misturada?{...celula,name:'Nomes diferentes no período',value:null}:celula;
@@ -817,6 +828,7 @@
         ...listarPlano(f).map(c=>[c.code,c.name,c.pai||'',c.tipos.join(' · '),c.valor,c.pctPai,percentual(f,c.valor),c.favorita?'Sim':'Não',
           c.misturada?'Nomes diferentes no período':c.destinos.map(d=>d.codigo+' '+d.t+' · '+br(d.valor)+(d.incompleto?' (parcial)':'')).join(' / ')])];
     }
+    if(f.previa)meta.push(['Prévia gerencial',CompetenciaERP.baseNome(f.previa),'Saldo parcial antes de estoques e ajustes. Linhas após o saldo apenas para conferência.']);
     const rows=linhas(f,state.view==='dre');
     if(f.base==='caixa'||modo==='vertical'||modo==='horizontal'){
       const c=M.fotografia(state.records,state.cfg,f.label,'competencia',f.labels);
@@ -828,11 +840,12 @@
     if(p&&(f.parcial||p.parcial))meta.push(['Sem variação nos períodos parciais.']);
     if(modo==='graficos'){
       const serie=(inicioIntervalo()?f.labels.map(fotoMes):mesesDoAno(f)).filter(m=>m.cobertura&&monthSortKey(m.label)<=monthSortKey(f.label));
+      if(f.previa)return [...meta,[],['Mês',CompetenciaERP.baseNome(f.previa),'Gastos identificados','Saldo parcial','Cobertura'],...serie.map(m=>[m.label,m.valores.vendas,m.valores.gastos,m.valores.saldoParcial,status(m)])];
       return [...meta,[],['Mês','Receita bruta','Resultado','Cobertura'],...serie.map(m=>[m.label,m.valores.vendas,m.valores.resultado,status(m)]),[],['Conta','Impacto na margem','Mudança em p.p.'],...(window.GDre?.impactos(f,p,'margemContribuicao')||[]).slice(0,6).map(i=>[i.name,i.delta,i.pp])];
     }
     if(modo==='detalhada'){
       const d=prepararAnalise(f,p,rows,modo);
-      return [...meta,[],['Seção','Rubrica','Conta original','Valor','% receita',...(p?['Referência','Diferença']:[])],...d.periodo.map(l=>{const a=leituraDRE(f,p,l.k,l.item);return [l.codigo||'',l.item?l.t:l.descricao,l.item?.code||'',a.valor,pct(a.vertical),...(p?[a.referencia,a.delta]:[])];})];
+      return [...meta,[],['Seção','Rubrica','Conta original','Valor',f.previa?'% referência':'% receita',...(p?['Referência','Diferença']:[])],...d.periodo.map(l=>{const a=leituraDRE(f,p,l.k,l.item);return [l.codigo||'',l.item?l.t:l.descricao,l.item?.origem||l.item?.code||'',a.valor,pct(a.vertical),...(p?[a.referencia,a.delta]:[])];})];
     }
     if(anual||modo==='horizontal'||modo==='vertical'){
       const d=prepararAnalise(f,p,rows,modo);
@@ -844,13 +857,13 @@
         return [...meta,[],['Rubrica',...meses.map((m,i)=>(i===12?'Acumulado · ':i===13?'Referência · ':'')+titulo(m)+(m.parcial?' · parcial':''))],
           ...d.matriz.flatMap(l=>{
             const nome=nomeLinhaDRE(l),valores=meses.map(m=>leituraDRE(m,null,l.k,l.item));
-            return [[nome,...valores.map(a=>a.incompleto&&a.valor!=null?br(a.valor)+' †':a.valor)],['% receita bruta · '+nome,...valores.map(a=>pct(a.vertical))]];
+            return [[nome,...valores.map(a=>a.incompleto&&a.valor!=null?br(a.valor)+' †':a.valor)],[(f.previa?'% referência · ':'% receita bruta · ')+nome,...valores.map(a=>pct(a.vertical))]];
           })];
       }
       const pares=[[f,p,d.periodo],...d.pares.map(([m,r])=>[m,r,d.matriz])];
-      const cab=['Período','Rubrica','Valor','% receita bruta',...(p?['Referência','Valor anterior','% receita anterior',...(modo==='vertical'?['Diferença (p.p.)']:['Variação R$','Variação %'])]:[])];
+      const cab=['Período','Rubrica','Valor',f.previa?'% referência':'% receita bruta',...(p?['Referência','Valor anterior','% receita anterior',...(modo==='vertical'?['Diferença (p.p.)']:['Variação R$','Variação %'])]:[])];
       const periodo=m=>titulo(m)+(m.parcial?' *':'');
-      return [...meta,['* Parcial. Percentuais sobre a receita bruta do próprio período.'],[],cab,
+      return [...meta,[f.previa?'* Corte parcial. Percentuais sobre a referência do período.':'* Parcial. Percentuais sobre a receita bruta do próprio período.'],[],cab,
         ...pares.flatMap(([m,r,lista])=>lista.map(l=>{
           const a=leituraDRE(m,r,l.k,l.item),nome=nomeLinhaDRE(l);
           return [periodo(m)+(a.incompleto&&a.valor!=null?' †':''),nome,a.valor,pct(a.vertical),...(r?[periodo(r)+(a.refIncompleta&&a.referencia!=null?' †':''),a.referencia,pct(a.verticalAnterior),
@@ -860,7 +873,7 @@
     if(state.view==='inicio'&&f.base==='caixa')rows.push(['variacao','Variação de caixa',1]);
     const secoes=modo==='cascata'?principaisDRE(rows):[];
     const variacao=p&&!f.parcial&&!p.parcial;
-    return [...meta,[],['Rubrica',titulo(f),'% receita bruta',...(p?[titulo(p),'% receita anterior']:[]),...(variacao?['Variação R$','Variação %']:[])],
+    return [...meta,[],['Rubrica',titulo(f),f.previa?'% referência':'% receita bruta',...(p?[titulo(p),'% receita anterior']:[]),...(variacao?['Variação R$','Variação %']:[])],
       ...rows.map(([k,t])=>{
         const a=M.analisar(f,p,k);
         const secao=secoes.find(l=>l.k===k);
@@ -884,7 +897,7 @@
       if(indice)doc.addPage();doc.setFontSize(17);doc.setTextColor(56,64,232);doc.text('Impresilk | Financeiro',14,18);
       doc.setFontSize(9);doc.setTextColor(60);let y=27;
       for(const r of rows.slice(0,corte)){const ls=doc.splitTextToSize(pdfTexto(r.join(' · ')),doc.internal.pageSize.getWidth()-28);doc.text(ls,14,y);y+=ls.length*4.5;}
-      if(anual){doc.text(pdfTexto((indice?'Julho a dezembro':'Janeiro a junho')+' · valores e % da receita bruta mensal'),14,y+2);y+=7;}
+      if(anual){doc.text(pdfTexto((indice?'Julho a dezembro':'Janeiro a junho')+(foto().previa?' · valores e % da referência mensal':' · valores e % da receita bruta mensal')),14,y+2);y+=7;}
       doc.autoTable({startY:y+5,head:[g[0].map(format)],body:g.slice(1).map(r=>r.map(format)),styles:{fontSize:g[0].length>10?7:8,cellPadding:anual?1.25:2,overflow:'linebreak'},columnStyles:anual?{0:{cellWidth:56}}:{},headStyles:{fillColor:[56,64,232]},margin:{left:14,right:14,bottom:18},rowPageBreak:'avoid',didParseCell:d=>{
         if(d.section!=='body')return;
         const linha=g[d.row.index+1],soma=secoes.get(linha[colunaNome]);
@@ -984,7 +997,7 @@
       ui.mesDaMatriz=!!d.aMes||!!ui.mesDaMatriz;
       ui.interna={...item,grupo:d.aChave};
       abrir('conta',item.code);
-      if(item.residuo||item.incompleto||item.plano){
+      if(!f.previa&&(item.residuo||item.incompleto||item.plano)){
         const aviso=document.createElement('p');
         aviso.className='a-badge a-parcial';
         aviso.textContent='A linha detalhada mostra '+br(item.valor)+(item.residuo?' da parcela própria da conta.':item.plano?' nesta seção.':' nos meses com registro.')+' Abaixo está a conta completa.';
