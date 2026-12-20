@@ -235,3 +235,150 @@ body[data-g-view="cemig"] :is(#footMeta,#aSubnav,#coletaBar,#syncBtn,#syncState,
   #cg .cg-montantes small{font-size:11px}
 }
 @media(max-width:365px){#cg .cg-montantes{grid-template-columns:1fr}}
+
+/* Consumo da rede nas próprias geradoras e comparação em períodos iguais. */
+#cg .cg-consumo .cg-dupla{margin:11px 0;gap:10px}
+#cg .cg-consumo .cg-dupla:has(>:only-child){grid-template-columns:minmax(0,1fr)}
+#cg .cg-consumo :is(article,label){display:block;min-width:0;border:1px solid var(--g-hair);border-radius:10px;padding:12px 14px}
+#cg .cg-consumo h3{margin:0}
+#cg .cg-consumo strong{font-size:18px;letter-spacing:-.025em}
+#cg .cg-comparacoes,#cg .cg-impactos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 14px;margin-top:9px}
+#cg .cg-consumo :is(.cg-comparacoes,.cg-impactos) b{display:block;margin-top:2px}
+#cg .cg-consumo .cg-legenda{gap:3px 14px;padding-top:8px;border-top:1px solid var(--g-hair);margin:9px 0 0}
+#cg .cg-consumo article .cg-legenda{justify-content:space-between}
+#cg .cg-consumo .cg-legenda b{color:var(--g-ink);white-space:nowrap}
+#cg .cg-periodo{border-radius:9px;background:var(--a-bg);padding:11px 14px;margin:10px 0}
+#cg .cg-impactos{grid-template-columns:1.26fr .92fr 1.05fr 1fr 1.15fr}
+#cg .cg-impactos>div:first-child b,#cg .cg-impactos>div:last-child b{color:var(--g-tone)}
+#cg .cg-periodo .cg-legenda{column-gap:22px}
+#cg .cg-consumo summary{font-weight:600;font-size:13px;padding:4px 0}
+#cg .cg-consumo .g-scroll{overflow:auto}
+#cg .cg-consumo input{display:block;width:100%;font:inherit;border:1px solid var(--g-hair);border-radius:7px;margin:8px 0 0;background:var(--a-surface);color:var(--g-ink);padding:9px}
+#cg .cg-consumo output:not(:empty){display:block;margin-top:7px;font-weight:600}
+#cg .cg-invest .cg-valor-consumo{padding:9px 12px;background:var(--a-bg);border-radius:8px;color:var(--g-ink)}
+@media(max-width:1280px){
+  #cg .cg-comparacoes{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #cg .cg-comparacoes>div:last-child{grid-column:1/-1}
+  #cg .cg-impactos{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:690px){
+  #cg .cg-impactos{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #cg .cg-impactos>div:first-child{grid-column:1/-1}
+  #cg .cg-consumo :is(article,label,.cg-periodo){padding:9px 11px}
+  #cg .cg-comparacoes,#cg .cg-impactos{font-size:12px;column-gap:6px}
+  #cg .cg-consumo input{font-size:16px}
+}
+
+/* Geração e contas. A referência da fatura é independente do ciclo GD. */
+#cg{--cg-inj:#315acb;--cg-rede:#c76b11;--cg-ok:#098573;--cg-auto:#5075dd;--cg-outros:#d38b25}
+:is(.dark,[data-theme=dark]) #cg{--cg-inj:#91afff;--cg-rede:#ffb659;--cg-ok:#43cbb0;--cg-auto:#91afff;--cg-outros:#ffc55e}
+#cg .cg-abas{display:flex;gap:6px;align-items:stretch;border-bottom:1px solid var(--g-hair);min-width:0}
+#cg .cg-abas button,#cg .cg-unidade button,#cg .cg-colunas button,#cg .cg-trend button{border:0;background:none;font:inherit;color:var(--a-muted);padding:0;min-width:0}
+#cg .cg-abas button{display:flex;align-items:center;justify-content:center;gap:7px;padding:9px 15px 12px;border-bottom:3px solid transparent;font-weight:620}
+#cg .cg-abas button:is(:hover,[aria-pressed=true]){color:var(--g-tone);border-bottom-color:currentColor}
+#cg .cg-abas+.cg-topo{margin:0}
+#cg button.cg-card{position:relative;font:inherit;text-align:left;color:inherit;transition:border-color .16s}
+#cg button.cg-card:hover{border-color:var(--g-tone)}
+#cg button.cg-card::after{content:"↗";position:absolute;top:14px;right:13px;color:var(--a-muted);font-size:14px}
+#cg .cg-card>strong{white-space:nowrap;font-size:clamp(21px,1.8vw,28px)}
+#cg .cg-card>small{line-height:1.42}
+#cg .cg-paineis{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(330px,1fr);gap:12px}
+#cg .cg-unidade{display:flex;align-items:center;gap:2px;border-radius:8px;padding:3px;background:var(--a-bg);border:1px solid var(--g-hair)}
+#cg .cg-unidade button{padding:4px 10px;border-radius:6px;font-size:12px;font-weight:650}
+#cg .cg-unidade button[aria-pressed=true]{background:var(--a-surface);color:var(--g-tone);box-shadow:0 1px 3px #14244f18}
+#cg .cg-trend{display:flex;position:relative;height:156px;margin:21px 0 36px 46px}
+#cg .cg-trend svg,#cg .cg-eixo{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#cg .cg-eixo span{position:absolute;left:0;width:100%;border-top:1px dashed var(--g-hair);text-indent:-47px;text-align:left;color:var(--a-muted);font-size:11px;line-height:0}
+#cg .cg-trend path{stroke:currentColor;stroke-linejoin:round;stroke-linecap:round;stroke-width:2.7px;fill:none}
+#cg .cg-trend button{flex:1 1 0;position:relative;border-radius:5px;z-index:1}
+#cg .cg-trend button:is(:hover,:focus-visible,.cg-em-foco){background:color-mix(in srgb,var(--cg-inj) 7%,transparent)}
+#cg .cg-trend button i{display:block;position:absolute;width:8px;height:8px;left:50%;transform:translate(-50%,-50%);border-radius:50%;box-shadow:0 0 0 1.5px var(--a-surface)}
+#cg .cg-trend button:is(:hover,:focus-visible,.cg-em-foco) i{width:11px;height:11px}
+#cg .cg-trend small{position:absolute;top:calc(100% + 10px);left:50%;transform:translateX(-50%);font-size:11px}
+#cg .cg-curva0{color:var(--cg-inj);background:var(--cg-inj)}
+#cg .cg-curva1{color:var(--cg-rede);background:var(--cg-rede)}
+#cg #cgLeitura{display:block;padding:7px 10px;border-radius:8px;background:var(--a-bg);color:var(--g-ink);font-weight:620;font-size:12px}
+#cg :is(.cg-serie,.cg-ponte,.cg-mes-contas)>p:last-child{margin-bottom:0}
+#cg .cg-delta{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px;background:var(--a-bg);padding:11px 13px;border-radius:9px}
+#cg .cg-delta strong{font-size:clamp(16px,1.4vw,22px);letter-spacing:-.035em}
+#cg .cg-fatores{display:grid;gap:15px;margin:21px 0}
+#cg .cg-fator{display:grid;grid-template-columns:1.75fr minmax(54px,1fr) 60px;align-items:center;gap:6px;font-size:12px}
+#cg .cg-fator b{text-align:right}
+#cg .cg-regua{height:8px;border-radius:8px;position:relative;background:var(--a-bg)}
+#cg .cg-regua:after{content:"";position:absolute;left:50%;top:-3px;bottom:-3px;width:1px;background:var(--a-muted)}
+#cg .cg-regua i{display:block;height:100%;position:absolute}
+#cg .cg-perda{right:50%;background:var(--cg-rede);border-radius:5px 0 0 5px}
+#cg .cg-ganho{left:50%;background:var(--cg-ok);border-radius:0 5px 5px 0}
+#cg .cg-resultado{border-top:1px solid var(--g-hair);padding:12px 0 2px;font-size:14px}
+#cg .cg-azul{color:var(--cg-inj)}
+#cg .cg-legenda .cg-ponto{margin-right:6px}
+#cg .cg-pago{background:var(--cg-ok)}
+#cg .cg-automatico{background:var(--cg-auto)}
+#cg .cg-outros{background:var(--cg-outros)}
+#cg .cg-colunas{display:flex;align-items:stretch;gap:5px;margin-top:12px}
+#cg .cg-colunas button{flex:1 1 0;display:grid;grid-template-rows:20px 102px 21px;gap:4px;text-align:center;align-items:end;border-radius:7px;padding:4px 0;font-size:12px}
+#cg .cg-colunas button[aria-pressed=true],#cg .cg-colunas button:not(:disabled):hover{background:var(--a-soft);color:var(--g-tone);font-weight:700}
+#cg .cg-colunas button:disabled{opacity:.6;cursor:default}
+#cg .cg-colunas button>span{display:flex;flex-direction:column-reverse;align-items:stretch;margin:auto;height:100%;width:48%;max-width:39px;min-width:9px;border-radius:5px 5px 0 0;overflow:hidden;background:var(--a-bg)}
+#cg .cg-colunas small{font-size:11px}
+#cg .cg-mes-contas .g-table :is(td,th),#cg .cg-leitura .g-table :is(td,th){padding:10px;font-size:12px}
+#cg .cg-mes-contas .g-table td:nth-child(2){color:var(--g-ink)}
+#cg .cg-mes-contas .g-table td:nth-child(3){color:var(--cg-ok)}
+@media(max-width:1180px){
+  #cg button.cg-card::after{display:none}
+  #cg .cg-abas button{padding-inline:10px}
+  #cg .cg-paineis{grid-template-columns:minmax(0,1.22fr) minmax(306px,1fr)}
+}
+@media(max-width:1050px){
+  #cg .cg-paineis{grid-template-columns:minmax(0,1fr)}
+  #cg .cg-abas button{padding-inline:6px;font-size:12px}
+  #cg .cg-colunas small{font-size:10px}
+}
+@media(max-width:740px){
+  #cg .cg-abas{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) minmax(0,1.15fr);gap:0}
+  #cg .cg-abas button{display:flex;flex-direction:column;justify-content:flex-start;gap:5px;padding:4px 1px 8px;line-height:1.2;font-size:11px}
+  #cg .cg-colunas{gap:2px}
+  #cg .cg-colunas button{font-size:10px;grid-template-rows:94px 20px}
+  #cg .cg-colunas small{display:none}
+  #cg .cg-card>strong{font-size:clamp(16px,4.45vw,22px)}
+  #cg .cg-card>span{font-size:12px}
+  #cg .cg-legenda{gap:6px 11px}
+  #cg .cg-paineis{gap:8px}
+}
+@media(max-width:500px){
+  #cg .cg-trend{height:132px;margin-left:35px}
+  #cg .cg-eixo span{text-indent:-36px;font-size:10px}
+  #cg .cg-trend small{font-size:9px}
+  #cg .cg-trend button:nth-of-type(odd) small{display:none}
+  #cg .cg-fator{font-size:11.5px;grid-template-columns:1.8fr 1fr 47px}
+  #cg .cg-serie h2{font-size:14px}
+  #cg .cg-legenda{font-size:11px}
+  #cg .cg-unidade button{padding:5px 8px}
+  #cg .cg-grupo label{min-width:0}
+}
+@media(max-width:365px){
+  #cg .cg-abas button{font-size:10px}
+  #cg .cg-card>strong{font-size:15px}
+  #cg .cg-card>span{font-size:11px;gap:4px}
+  #cg .cg-colunas button{font-size:9px}
+}
+#cg .cg-destaque{padding:9px 11px;background:var(--a-soft);border-radius:8px;color:var(--g-ink)}
+#cg .cg-pagamentos{margin-bottom:7px}
+#cg .cg-pagamentos .g-table :is(td,th){padding:8px;font-size:12px}
+#cg .cg-pagamentos td:nth-child(3){color:var(--cg-ok)}
+@media(max-width:680px){
+  #cg .cg-mes-contas .g-scroll{max-height:none;overflow:visible;overscroll-behavior:auto}
+  #cg .cg-mes-contas .g-table{display:block;min-width:0;white-space:normal}
+  #cg .cg-mes-contas .g-table thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  #cg .cg-mes-contas .g-table tbody{display:grid;gap:8px}
+  #cg .cg-mes-contas .g-table tbody tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px;border:1px solid var(--g-hair);border-radius:8px;padding:10px}
+  #cg .cg-mes-contas .g-table tbody tr :is(th,td){position:static;max-width:none;text-align:left;box-shadow:none;border:0;line-height:1.35;white-space:normal;padding:0;font-size:12px}
+  #cg .cg-mes-contas .g-table tbody tr th{grid-column:1/-1;font-size:13px;font-weight:650;border-bottom:1px solid var(--g-hair);padding-bottom:6px}
+  #cg .cg-mes-contas .g-table td::before{display:block;font-size:10px;font-weight:550;color:var(--a-muted)}
+  #cg .cg-mes-contas .g-table td:nth-child(2)::before{content:"Cobrado"}
+  #cg .cg-mes-contas .g-table td:nth-child(3)::before{content:"Pago"}
+  #cg .cg-mes-contas .g-table td:nth-child(4)::before{content:"Situação"}
+  #cg .cg-mes-contas .g-table td:nth-child(5)::before{content:"Vencimento"}
+  #cg .cg-mes-contas .g-table td:nth-child(6)::before{content:"Consumo (kWh)"}
+  #cg .cg-mes-contas .g-table td:nth-child(7)::before{content:"Fonte"}
+}

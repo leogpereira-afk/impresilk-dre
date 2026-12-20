@@ -35,6 +35,7 @@ var CemigModelo=(()=>{
     }).sort((a,b)=>b.recebido-a.recebido||a.uc.localeCompare(b.uc));
     const p={mes,ids,validos,lotes,contas,faltam,completo};
     for(const k of ['geracao','transferido','compensacao'])p[k]=validos.length?somar(validos,k):null;
+    p.consumo=completo&&validos.every(g=>Number.isFinite(g.consumo)&&g.consumo>=0)?somar(validos,'consumo'):null;
     return p;
   }
   function ultimo(dados,usina=''){
@@ -222,6 +223,7 @@ var CemigModelo=(()=>{
     return m<'2022-07'?0.61805:m<'2023-06'?0.65313:m<'2024-06'?0.74906:
       m<'2025-06'?0.79969:m<'2026-06'?0.85858:0.90329;
   }
+  const valorKWh=(kwh,taxa)=>kwh==null||taxa==null?null:Math.round(cent(kwh)*Math.round(taxa*1e5)/1e5)/100;
   function valorGeracao(dados,mes,filtro='',medicoes=[],investimentos={}){
     const ids=filtro?[filtro]:usinas(dados);
     const disponivel=v=>Number.isFinite(v)&&v>=0;
@@ -235,7 +237,7 @@ var CemigModelo=(()=>{
         const geracao=valores.length===1?valores[0]/100:null;
         const credito=unicos(faturas.filter(f=>disponivel(f.credito)).map(f=>cent(f.credito)));
         // Uma medição por usina e ciclo. Crédito em fatura é informação à parte.
-        const valor=geracao==null||taxa==null?null:Math.round(valores[0]*Math.round(taxa*1e5)/1e5)/100;
+        const valor=valorKWh(geracao,taxa);
         return {mes:m,usina,geracao,taxa,valor,conflito,credito:!conflito&&credito.length===1?credito[0]/100:null};
       });
       const validas=linhas.filter(l=>l.valor!=null);
@@ -259,5 +261,109 @@ var CemigModelo=(()=>{
       proporcao:aporte&&valor!=null?100*valor/aporte:null,
       anos:aporte&&referencia12>0?aporte/referencia12:null};
   }
-  return {valorGeracao,compararAnos,desempenho,reservas,meses,usinas,periodo,ultimo,referencia,base,sugerir,simular,chave,somar,ant};
+  // Consumo do medidor é retirada da rede. Compensação local pode usar
+  // créditos antigos. O transferido vem sempre do extrato fechado.
+  function consumoGeradoras(dados,mes,filtro='',leituras=[]){
+    const ids=filtro?[filtro]:usinas(dados);
+    const campos=['consumo','geracao','compensacao','transferido','movSaldo'];
+    const diferenca=(a,b)=>a==null||b==null?null:(cent(a)-cent(b))/100;
+    const somarCompletos=(lista,k)=>lista.length&&lista.every(l=>Number.isFinite(l[k]))?somar(lista,k):null;
+    const agregar=lista=>Object.fromEntries(campos.map(k=>[k,somarCompletos(lista,k)]));
+    const taxa=tarifa(mes);
+    function comparar(atual,base,comValor=true){
+      const delta=diferenca(atual,base);
+      const resultado={atual,base,delta,percentual:delta==null||!base?null:100*cent(delta)/cent(base)};
+      if(comValor)resultado.reais=delta==null||taxa==null?null:Math.sign(delta)*valorKWh(Math.abs(delta),taxa);
+      return resultado;
+    }
+    const mapa=new Map();
+    for(const l of [...dados.filter(g=>g.completo),...leituras]){
+      const key=chave(l.usina,l.mes);
+      if(!mapa.has(key))mapa.set(key,[]);
+      mapa.get(key).push(l);
+    }
+    function linha(usina,m){
+      const itens=mapa.get(chave(usina,m))||[];
+      let conflito=false;
+      function obter(k,soGD=false){
+        const vals=unicos(itens.filter(l=>(!soGD||l.completo)&&Number.isFinite(l[k])&&l[k]>=0).map(l=>cent(l[k])));
+        if(vals.length>1)conflito=true;
+        return vals.length===1?vals[0]/100:null;
+      }
+      const consumo=obter('consumo'),geracao=obter('geracao'),compensacao=obter('compensacao');
+      const transferido=obter('transferido',true),movSaldo=diferenca(obter('anterior',true),obter('saldo',true));
+      const dias=obter('dias');
+      return {usina,mes:m,consumo,geracao,compensacao,transferido,movSaldo,dias,conflito,
+        semCompensacao:diferenca(consumo,compensacao)};
+    }
+    const porUsina=ids.map(usina=>{
+      const linhas=Array.from({length:60},(_,i)=>linha(usina,ant(mes,i)));
+      const atual=linhas[0],hist=linhas.slice(1,13).filter(l=>l.consumo!=null);
+      const media=hist.length>=3?Math.round(cent(somar(hist,'consumo'))/hist.length)/100:null;
+      return {usina,linhas,atual,n:hist.length,media:comparar(atual.consumo,media),
+        anterior:comparar(atual.consumo,linhas[1].consumo),homologo:comparar(atual.consumo,linhas[12].consumo)};
+    });
+    // Mesmo conjunto de usinas, mesmos meses dos dois anos. As grandezas
+    // sem base completa ficam vazias, mesmo se houver consumo em uma fatura.
+    const pares=[];
+    for(let i=Number(mes.slice(5))-1;i>=0;i--){
+      if(porUsina.length&&porUsina.every(u=>u.linhas[i].consumo!=null&&u.linhas[i+12].consumo!=null))pares.push(i);
+    }
+    function resumo(lista,indices=pares){
+      const intervalo=n=>agregar(indices.flatMap(i=>lista.map(u=>u.linhas[i+n])));
+      const a=intervalo(0),b=intervalo(12);
+      return Object.fromEntries(campos.map(k=>[k,comparar(a[k],b[k])]));
+    }
+    for(const u of porUsina)u.comparativo=resumo([u]);
+    // A leitura de consumo isolada não explica o rateio. Só comparar os
+    // fluxos quando a carteira inteira tem os dois ciclos completos.
+    const ciclos=pares.filter(i=>porUsina.every(u=>campos.every(k=>
+      u.linhas[i][k]!=null&&u.linhas[i+12][k]!=null)));
+    const ponte={meses:ciclos.map(i=>ant(mes,i)),...resumo(porUsina,ciclos)};
+    const serie=Array.from({length:12},(_,pos)=>{
+      const i=11-pos,m=ant(mes,i),preco=tarifa(m);
+      const linhas=porUsina.map(u=>u.linhas[i]),a=agregar(linhas),b=agregar(porUsina.map(u=>u.linhas[i+12]));
+      // Mesmo arredondamento por usina da consulta de equivalência em reais.
+      const valor=k=>somarCompletos(linhas.map(l=>({v:valorKWh(l[k],preco)})),'v');
+      const variacoes=Object.fromEntries(campos.map(k=>[k,comparar(a[k],b[k],false)]));
+      return {mes:m,...a,valorConsumo:valor('consumo'),valorInjecao:valor('geracao'),variacoes};
+    });
+    const atual=agregar(porUsina.map(u=>u.atual)),base=agregar(porUsina.map(u=>u.linhas[12]));
+    return {mes,taxa,porUsina,atual,serie,ponte,homologo:comparar(atual.consumo,base.consumo),comparativo:resumo(porUsina),
+      meses:pares.map(i=>ant(mes,i))};
+  }
+  // Agrupa pela referência da fatura, sem deslocar o valor para o vencimento
+  // ou presumir quitação de uma conta em débito automático.
+  function contasMensais(portal,mes,uc=''){
+    const faturas=portal?.faturas||[],encerrados=new Set(portal?.encerrados||[]);
+    const ucs=uc?[uc]:unicos([...faturas.map(f=>f.uc),...(portal?.semGD||[])]).filter(id=>!encerrados.has(id)).sort();
+    const porConta=new Map();
+    for(const f of faturas){
+      if(!ucs.includes(f.uc)||!Number.isFinite(f.valor)||f.valor<0)continue;
+      const id=chave(f.uc,f.mes),antes=porConta.get(id);
+      // Valores conflitantes ficam fora do total até a conferência na origem.
+      if(antes===null)continue;
+      if(antes&&cent(antes.valor)!==cent(f.valor))porConta.set(id,null);
+      else if(!antes||(f.consulta||'')>(antes.consulta||''))porConta.set(id,f);
+      else if(f.consulta===antes.consulta&&antes.status!==f.status)porConta.set(id,{...antes,status:'A conferir'});
+    }
+    const ano=Array.from({length:12},(_,i)=>{
+      const m=mes.slice(0,4)+'-'+String(i+1).padStart(2,'0');
+      const linhas=ucs.map(id=>porConta.get(chave(id,m))).filter(Boolean);
+      const soma=lista=>linhas.length?somar(lista,'valor'):null;
+      return {mes:m,linhas,total:soma(linhas),pago:soma(linhas.filter(f=>f.status==='Pago')),
+        automatico:soma(linhas.filter(f=>f.status==='Débito automático')),
+        outros:soma(linhas.filter(f=>f.status!=='Pago'&&f.status!=='Débito automático'))};
+    });
+    return {ucs,ano,atual:ano[Number(mes.slice(5))-1]};
+  }
+  // O inversor deve cobrir o mesmo intervalo e a mesma instalação do medidor.
+  function consumoDireto(linha,producao){
+    if(!Number.isFinite(producao)||producao<0||linha.geracao==null||linha.consumo==null||
+       linha.conflito||cent(producao)<cent(linha.geracao))return null;
+    const direto=cent(producao)-cent(linha.geracao),taxa=tarifa(linha.mes);
+    return {direto:direto/100,total:(direto+cent(linha.consumo))/100,
+      valorDireto:taxa==null?null:Math.round(direto*Math.round(taxa*1e5)/1e5)/100};
+  }
+  return {contasMensais,consumoGeradoras,consumoDireto,valorGeracao,compararAnos,desempenho,reservas,meses,usinas,periodo,ultimo,referencia,base,sugerir,simular,chave,somar,ant};
 })();

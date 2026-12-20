@@ -312,3 +312,159 @@ test('Geração conflitante entre fontes bloqueia o total do mês e preserva a o
   assert.deepEqual([r.n,r.valor,l.geracao,l.valor,l.credito],[0,null,null,null,null]);
   assert.deepEqual([l.partes.find(g=>g.usina==='2000').geracao,M.valorGeracao(d,mes,'2000',[f]).valor],[110,82.40]);
 });
+
+test('Consumo usa os mesmos meses das mesmas geradoras e respeita o corte e o filtro',()=>{
+  const par=(m,a,b)=>ciclo(m).map((g,i)=>({...g,consumo:i?b:a}));
+  const d=[...par('2024-03',500,500),...par('2025-03',900,900),
+    ...par('2025-02',150,40),...par('2024-02',100,null),
+    ...par('2024-01',100,100),...par('2025-01',125,75)];
+  const r=M.consumoGeradoras(d,'2025-02');
+  assert.deepEqual([...r.meses],['2025-01']);
+  assert.equal(r.atual.consumo,190);
+  assert.equal(r.homologo.delta,null);
+  assert.deepEqual(structuredClone(r.comparativo.consumo),{atual:200,base:200,delta:0,percentual:0,reais:0});
+  assert.deepEqual(Array.from(r.porUsina,u=>u.comparativo.consumo.delta),[25,-25]);
+  const a=M.consumoGeradoras(d,'2025-02','1000');
+  assert.deepEqual([...a.meses],['2025-01','2025-02']);
+  assert.deepEqual(structuredClone(a.comparativo.consumo),{atual:275,base:200,delta:75,percentual:37.5,reais:59.98});
+  assert.equal(a.porUsina.length,1);
+  assert.equal(a.porUsina[0].anterior.delta,25);
+  assert.equal(a.porUsina[0].homologo.delta,50);
+  assert.equal(a.homologo.delta,50);
+});
+
+test('Média de consumo exige três leituras em até 12 ciclos anteriores e exclui o próprio mês',()=>{
+  const fim='2025-01';
+  const d=Array.from({length:63},(_,i)=>({...ciclo(M.ant(fim,i))[0],consumo:i===0?140:i<=12?100:900}));
+  const ler=()=>M.consumoGeradoras(d,fim).porUsina[0];
+  const a=ler();
+  assert.deepEqual([a.linhas.length,a.linhas.at(-1).mes,a.n],[60,'2020-02',12]);
+  assert.deepEqual(structuredClone(a.media),{base:100,atual:140,delta:40,percentual:40,reais:31.99});
+  for(const l of d.slice(1,10))l.completo=false;
+  d[10].consumo=0;d[11].consumo=50;
+  const b=ler();
+  assert.deepEqual([b.n,b.media.base,b.media.delta,b.anterior.delta],[3,50,90,null]);
+  d[12].consumo=null;
+  const c=ler();
+  assert.deepEqual([c.n,c.media.base,c.media.delta,c.homologo.percentual],[2,null,null,null]);
+});
+
+test('Zero medido é comparável, mas base zero não produz percentual e lacunas não viram consumo',()=>{
+  const d=[{...ciclo('2024-01')[0],consumo:0},{...ciclo('2023-01')[0],consumo:100}];
+  const comparar=()=>M.consumoGeradoras(d,'2024-01').comparativo.consumo;
+  assert.deepEqual(structuredClone(comparar()),{atual:0,base:100,delta:-100,percentual:-100,reais:-74.91});
+  d[0].consumo=100;d[1].consumo=0;
+  assert.deepEqual(structuredClone(comparar()),{atual:100,base:0,delta:100,percentual:null,reais:74.91});
+  for(const v of [null,undefined,'0',NaN,Infinity,-1]){
+    d[0].consumo=v;
+    const r=M.consumoGeradoras(d,'2024-01');
+    assert.deepEqual([r.atual.consumo,r.meses.length,r.comparativo.consumo.delta,r.comparativo.consumo.reais],[null,0,null,null]);
+  }
+  assert.equal(M.consumoGeradoras([],mes).atual.consumo,null);
+});
+
+test('Leitura de fatura completa o consumo uma única vez sem estimar rateio nem movimentação de saldo',()=>{
+  const g={...ciclo('2025-01')[0],consumo:125,anterior:10,saldo:10};
+  const f={usina:g.usina,mes:'2024-01',consumo:100,geracao:120,compensacao:50,dias:31};
+  const parcial={...g,mes:f.mes,completo:false,consumo:999};
+  const r=M.consumoGeradoras([g,parcial,g],g.mes,'',[f,f]);
+  const l=r.porUsina[0].linhas[12];
+  assert.deepEqual([l.consumo,l.dias,l.semCompensacao,l.transferido,l.movSaldo],[100,31,50,null,null]);
+  assert.deepEqual([r.atual.consumo,r.comparativo.consumo.delta,r.comparativo.geracao.delta],[125,25,30]);
+  assert.deepEqual([r.comparativo.transferido.atual,r.comparativo.transferido.base,r.comparativo.transferido.delta,
+    r.comparativo.movSaldo.delta],[100,null,null,null]);
+});
+
+test('Conflito de consumo bloqueia o mês agregado e o cálculo direto sem atingir a outra geradora',()=>{
+  const d=[...ciclo('2024-01'),...ciclo('2023-01')].map(g=>({...g,consumo:100}));
+  const f={usina:'1000',mes:'2024-01',consumo:101};
+  const r=M.consumoGeradoras(d,f.mes,'',[f]),l=r.porUsina[0].atual;
+  assert.deepEqual([l.conflito,l.consumo,l.semCompensacao,r.atual.consumo,r.meses.length],[true,null,null,null,0]);
+  assert.equal(M.consumoDireto(l,170),null);
+  assert.equal(M.consumoGeradoras(d,f.mes,'2000',[f]).comparativo.consumo.delta,0);
+});
+
+test('Crédito anterior cobre compensação acima da injeção sem descontar novamente da transferência',()=>{
+  const base={...ciclo('2023-01')[0],consumo:80,anterior:40,saldo:40};
+  const g={...base,mes:'2024-01',consumo:210,compensacao:180,transferido:0,anterior:40,saldo:10,contas:[]};
+  const r=M.consumoGeradoras([base,g],g.mes),l=r.porUsina[0].atual;
+  assert.deepEqual([l.movSaldo,l.compensacao,l.semCompensacao,l.transferido],[30,180,30,0]);
+  const c=r.comparativo;
+  assert.deepEqual([c.consumo.delta,c.geracao.delta,c.compensacao.delta,c.movSaldo.delta,c.transferido.delta],
+    [130,0,130,30,-100]);
+  assert.equal(c.transferido.delta,c.geracao.delta-c.compensacao.delta+c.movSaldo.delta);
+});
+
+test('Inversor soma apenas a produção consumida diretamente ao consumo da rede',()=>{
+  const l=M.consumoGeradoras([{...ciclo()[0],consumo:80}],mes).porUsina[0].atual;
+  assert.deepEqual(structuredClone(M.consumoDireto(l,200.25)),{direto:50.25,total:130.25,valorDireto:37.64});
+  assert.deepEqual(structuredClone(M.consumoDireto(l,150)),{direto:0,total:80,valorDireto:0});
+  for(const v of [null,'200',NaN,Infinity,-1,149.99])assert.equal(M.consumoDireto(l,v),null);
+  for(const falta of [{consumo:null},{geracao:null},{conflito:true}])assert.equal(M.consumoDireto({...l,...falta},200),null);
+  assert.equal(M.consumoDireto({...l,mes:'2021-10'},200).valorDireto,null);
+});
+
+test('Série móvel em ordem cronológica usa a tarifa de cada ciclo e a mesma soma por geradora de Valores',()=>{
+  const fim='2026-06';
+  const d=['2025-05','2025-06','2026-05','2026-06','2026-07'].flatMap(m=>
+    ciclo(m).map(g=>({...g,consumo:m==='2025-06'?100:125,anterior:5,saldo:5})));
+  const {serie}=M.consumoGeradoras(d,fim),v=M.valorGeracao(d,fim);
+  assert.equal(serie.length,12);
+  assert.deepEqual([serie[0].mes,serie.at(-1).mes],['2025-07',fim]);
+  assert.deepEqual([serie[0].geracao,serie[0].valorInjecao,serie[0].consumo,serie[0].valorConsumo],[null,null,null,null]);
+  const mai=serie.at(-2),jun=serie.at(-1);
+  assert.deepEqual([mai.valorConsumo,jun.valorConsumo],[214.64,225.82]);
+  assert.deepEqual([mai.valorInjecao,jun.valorInjecao],[v.linhas[1].valor,v.linhas[0].valor]);
+  assert.deepEqual([jun.geracao,jun.consumo,jun.transferido,jun.compensacao,jun.movSaldo],[260,250,180,80,0]);
+  assert.deepEqual(structuredClone(jun.variacoes.consumo),{atual:250,base:200,delta:50,percentual:25});
+  assert.equal(jun.variacoes.movSaldo.percentual,null);
+  assert.equal(mai.variacoes.consumo.delta,0);
+  const fora=M.consumoGeradoras(ciclo('2027-06'),'2027-06').serie.at(-1);
+  assert.deepEqual([fora.geracao,fora.valorInjecao],[260,null]);
+});
+
+test('A explicação do rateio usa só pares completos, inclusive o movimento de saldo das duas usinas',()=>{
+  const d=['2024-12','2025-01','2025-02','2025-03','2025-12','2026-01','2026-02','2026-03'].flatMap(m=>
+    ciclo(m).map(g=>({...g,consumo:100,anterior:10,saldo:10})));
+  d.find(g=>g.mes==='2025-02'&&g.usina==='2000').saldo=null;
+  Object.assign(d.find(g=>g.mes==='2026-01'&&g.usina==='1000'),{consumo:175,compensacao:125,transferido:35,saldo:0});
+  const r=M.consumoGeradoras(d,'2026-03'),p=r.ponte;
+  assert.deepEqual([...r.meses],['2026-01','2026-02','2026-03']);
+  assert.deepEqual([...p.meses],['2026-01','2026-03']);
+  assert.deepEqual([p.geracao.atual,p.consumo.delta,p.compensacao.delta,p.transferido.delta,p.movSaldo.delta],[520,75,75,-65,10]);
+  assert.equal(p.transferido.delta,p.geracao.delta-p.compensacao.delta+p.movSaldo.delta);
+  assert.deepEqual([...M.consumoGeradoras(d,'2026-03','1000').ponte.meses],[...r.meses]);
+  const sem=M.consumoGeradoras(d,'2025-03').ponte;
+  assert.deepEqual([sem.meses.length,sem.transferido.atual,sem.transferido.delta],[0,null,null]);
+});
+
+test('Contas por referência distinguem pago, débito automático e pendência sem misturar meses ou vencimentos',()=>{
+  const pago={mes,uc:'1000',valor:1.07,status:'Pago',vencimento:'2024-02-04'};
+  const auto={mes,uc:'2000',valor:1.07,status:'Débito automático'};
+  const p={encerrados:['9000'],semGD:['4000'],faturas:[pago,{...pago},auto,
+    {mes,uc:'3000',valor:0.1,status:'A conferir',vencimento:'2024-01-02'},
+    {...pago,uc:'9000',valor:1000},{...auto,mes:'2023-12',uc:'5000'},
+    {...pago,mes:'2024-02',valor:0}]};
+  const r=M.contasMensais(p,mes),a=r.atual;
+  assert.deepEqual([...r.ucs],['1000','2000','3000','4000','5000']);
+  assert.deepEqual([r.ano.length,r.ano[0],r.ano[11].mes],[12,a,'2024-12']);
+  assert.deepEqual([a.linhas.length,a.total,a.pago,a.automatico,a.outros],[3,2.24,1.07,1.07,0.1]);
+  const vazio=r.ano[2],zero=r.ano[1];
+  assert.deepEqual([vazio.linhas.length,vazio.total,vazio.pago,vazio.automatico,vazio.outros],[0,null,null,null,null]);
+  assert.deepEqual([zero.linhas.length,zero.total,zero.pago,zero.automatico,zero.outros],[1,0,0,0,0]);
+  const uma=M.contasMensais(p,mes,'2000');
+  assert.deepEqual([...uma.ucs],['2000']);
+  assert.deepEqual([uma.atual.total,uma.atual.pago,uma.atual.automatico,uma.atual.outros],[1.07,0,1.07,0]);
+  assert.equal(M.contasMensais(p,mes,'5000').atual.total,null);
+  assert.equal(M.contasMensais(null,mes).atual.total,null);
+});
+
+test('Faturas descartam montantes ambíguos e consideram a baixa mais recente, sem duplicar UC e mês',()=>{
+  const a={mes,uc:'1000',valor:3.29,status:'Pago',consulta:'2024-02-03'};
+  const b={...a,consulta:'2024-01-30',status:'Débito automático'};
+  const f=[a,b,{...a,uc:'2000'},{...b,uc:'2000',valor:7.15},{...a,uc:'3000',valor:null}];
+  for(const faturas of [f,f.slice().reverse()]){
+    const r=M.contasMensais({faturas},mes).atual;
+    assert.deepEqual([r.linhas.length,r.total,r.pago,r.automatico,r.outros],[1,3.29,3.29,0,0]);
+  }
+});
