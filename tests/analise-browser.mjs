@@ -271,7 +271,7 @@ try{
   const metricas=await page.locator('.a-metrica>strong').allTextContents();assert.equal(metricas.length,4);assert.match(await page.locator('.a-contexto').innerText(),/Parcial até 21\/09/);
   assert.ok(await page.evaluate(()=>[...document.querySelectorAll('.a-metrica>strong')].every(el=>el.scrollWidth<=el.clientWidth+1)),'valores sem quebra ou corte');
   await page.screenshot({path:path.join(OUT,`${mobile?'mobile':'desktop'}-visao-geral.png`),fullPage:true});
-  assert.equal(await page.locator('#viewTabs .vig-ico').count(),14);
+  assert.equal(await page.locator('#viewTabs .vig-ico').count(),15);
   assert.equal(await page.locator('.a-dupla h2 .vig-ico').count(),2);
   assert.doesNotMatch(await page.locator('.a-dupla').innerText(),/<svg|undefined|NaN/);
   assert.equal(await page.locator('#aCompararPeriodo option[value="Set/2026"]').count(),0);
@@ -356,7 +356,12 @@ try{
   await page.locator('#themeToggle').click();await page.screenshot({path:path.join(OUT,`${mobile?'mobile':'desktop'}-escuro.png`),fullPage:true});
   const largura=await page.evaluate(()=>({page:document.documentElement.scrollWidth,viewport:innerWidth}));assert.ok(largura.page<=largura.viewport+1,JSON.stringify(largura));
   const menus=['inicio','lancamentos','caixa','diario','pagar','receber','dre','auditoria','orcamento','planejamento','detalhe','pessoas','config'];
-  assert.deepEqual(await page.locator('#viewTabs [data-view]').evaluateAll(es=>es.map(e=>e.dataset.view)),[...menus.slice(0,10),'cemig',...menus.slice(10)]);
+  assert.deepEqual(await page.locator('#viewTabs [data-view]').evaluateAll(es=>es.map(e=>e.dataset.view)),[menus[0],'inteligencia',...menus.slice(1,10),'cemig',...menus.slice(10)]);
+  const abaAnalises=page.locator('#viewTabs [data-view="inteligencia"]');
+  assert.equal(await abaAnalises.getAttribute('aria-expanded'),'false');
+  assert.equal(await abaAnalises.getAttribute('aria-controls'),'iaMenu');
+  assert.match(await abaAnalises.textContent(),/Análises/);
+  assert.equal(await page.locator('#iaMenu [aria-current="page"]').count(),0,'menu recolhido sem página selecionada');
   await navegar(page,'cemig');
   assert.match(await page.locator('#pageContent').innerText(),/extrato/i);
   assert.equal(await page.locator('#viewTabs [data-view="cemig"]').getAttribute('aria-current'),'page');

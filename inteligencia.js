@@ -89,7 +89,8 @@ var SilkAnalises=(()=>{
     if(v!=='inteligencia'){sub=false;document.getElementById('iaDialog')?.remove();}
     el.hidden=!sub;
     b.setAttribute('aria-expanded',String(sub));
-    el.innerHTML=Object.keys(views).map(k=>`<button type="button" data-secao="${k}" aria-current="${k===(s?.view||'geral')?'page':'false'}">${views[k][0]}</button>`).join('');
+    b.setAttribute('aria-current',v==='inteligencia'&&!sub?'page':'false');
+    el.innerHTML=Object.keys(views).map(k=>`<button type="button" data-secao="${k}" aria-current="${sub&&v==='inteligencia'&&k===(s?.view||'geral')?'page':'false'}">${views[k][0]}</button>`).join('');
     el.onclick=e=>{if(mudou()||expirou())return revalidar();const k=e.target.closest('[data-secao]')?.dataset.secao;if(k&&D)switchView(k);};
     const ret=document.getElementById('iaRetorno');
     if(v==='inteligencia')ret?.remove();
