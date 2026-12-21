@@ -367,18 +367,52 @@ body[data-g-view="cemig"] :is(#footMeta,#aSubnav,#coletaBar,#syncBtn,#syncState,
 #cg .cg-pagamentos .g-table :is(td,th){padding:8px;font-size:12px}
 #cg .cg-pagamentos td:nth-child(3){color:var(--cg-ok)}
 @media(max-width:680px){
-  #cg .cg-mes-contas .g-scroll{max-height:none;overflow:visible;overscroll-behavior:auto}
-  #cg .cg-mes-contas .g-table{display:block;min-width:0;white-space:normal}
-  #cg .cg-mes-contas .g-table thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
-  #cg .cg-mes-contas .g-table tbody{display:grid;gap:8px}
-  #cg .cg-mes-contas .g-table tbody tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px;border:1px solid var(--g-hair);border-radius:8px;padding:10px}
-  #cg .cg-mes-contas .g-table tbody tr :is(th,td){position:static;max-width:none;text-align:left;box-shadow:none;border:0;line-height:1.35;white-space:normal;padding:0;font-size:12px}
-  #cg .cg-mes-contas .g-table tbody tr th{grid-column:1/-1;font-size:13px;font-weight:650;border-bottom:1px solid var(--g-hair);padding-bottom:6px}
-  #cg .cg-mes-contas .g-table td::before{display:block;font-size:10px;font-weight:550;color:var(--a-muted)}
+  #cg :is(.cg-mes-contas,.cg-conta-plano) .g-scroll{max-height:none;overflow:visible;overscroll-behavior:auto}
+  #cg :is(.cg-mes-contas,.cg-conta-plano) .g-table{display:block;min-width:0;white-space:normal}
+  #cg :is(.cg-mes-contas,.cg-conta-plano) .g-table thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  #cg :is(.cg-mes-contas,.cg-conta-plano) .g-table tbody{display:grid;gap:8px}
+  #cg :is(.cg-mes-contas,.cg-conta-plano) .g-table tbody tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px;border:1px solid var(--g-hair);border-radius:8px;padding:10px}
+  #cg :is(.cg-mes-contas,.cg-conta-plano) .g-table tbody tr :is(th,td){position:static;max-width:none;text-align:left;box-shadow:none;border:0;line-height:1.35;white-space:normal;padding:0;font-size:12px}
+  #cg :is(.cg-mes-contas,.cg-conta-plano) .g-table tbody tr th{grid-column:1/-1;font-size:13px;font-weight:650;border-bottom:1px solid var(--g-hair);padding-bottom:6px}
+  #cg :is(.cg-mes-contas,.cg-conta-plano) .g-table td::before{display:block;font-size:10px;font-weight:550;color:var(--a-muted)}
   #cg .cg-mes-contas .g-table td:nth-child(2)::before{content:"Cobrado"}
   #cg .cg-mes-contas .g-table td:nth-child(3)::before{content:"Pago"}
   #cg .cg-mes-contas .g-table td:nth-child(4)::before{content:"Situação"}
   #cg .cg-mes-contas .g-table td:nth-child(5)::before{content:"Vencimento"}
   #cg .cg-mes-contas .g-table td:nth-child(6)::before{content:"Consumo (kWh)"}
   #cg .cg-mes-contas .g-table td:nth-child(7)::before{content:"Fonte"}
+}
+
+/* Plano mensal. A tabela de cotas fica legível sem rolagem horizontal. */
+#cg .cg-decisao{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center}
+#cg .cg-decisao>div:first-child{flex:1 1 320px}
+#cg .cg-decisao>div:first-child>small{display:block;color:var(--g-tone);font-size:10px;letter-spacing:.065em;font-weight:720;margin-bottom:4px}
+#cg .cg-decisao p{margin:4px 0 0}
+#cg .cg-decisao:is([data-estado=pendente],[data-estado=acompanhar]) h2{color:var(--g-amber)}
+#cg .cg-cifra{display:grid;gap:2px}
+#cg .cg-cifra strong{font-size:22px;line-height:1.1;letter-spacing:-.035em}
+#cg .cg-plano>.cg-dupla{margin:16px 0 10px}
+#cg .cg-origem-plano{border-radius:10px;border:1px solid var(--g-hair);align-self:start;overflow:hidden}
+#cg .cg-origem-plano>.cg-linha{padding:10px 12px;background:var(--a-bg)}
+#cg .cg-origem-plano h3{margin:0}
+#cg .cg-parcela{display:grid;grid-template-columns:minmax(0,1fr) 16% 21%;align-items:center;gap:6px;border-top:1px solid var(--g-hair);padding:7px 12px}
+#cg .cg-parcela>*{overflow-wrap:anywhere}
+#cg .cg-parcela>:not(:first-child){text-align:right}
+#cg .cg-nova{color:var(--g-tone);background:var(--a-soft);border-radius:5px;padding:2px 6px;margin-right:-6px;justify-self:end}
+#cg .cg-total{font-size:12px}
+#cg .cg-conta-plano{margin:8px 0}
+#cg .cg-conta-plano summary{font-size:13px;font-weight:600}
+#cg .cg-casos{display:flex;flex-wrap:wrap;gap:8px}
+#cg .cg-casos>div{display:flex;flex:1 1 180px;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;border:1px solid var(--g-hair);padding:10px;border-radius:8px}
+@media(max-width:850px){
+  #cg .cg-plano>.cg-dupla{grid-template-columns:minmax(0,1fr)}
+  #cg .cg-decisao{justify-content:space-between;gap:10px}
+  #cg .cg-parcela{font-size:12px;padding:8px 9px;grid-template-columns:minmax(0,1fr) 16% minmax(55px,21%)}
+  #cg .cg-parcela small{font-size:11px}
+  #cg .cg-cifra strong{font-size:19px}
+  #cg .cg-cifra small{font-size:11px}
+}
+@media(max-width:680px){
+  #cg .cg-conta-plano .g-table td::before{content:attr(data-rotulo)}
+  #cg .cg-conta-plano .g-table td:last-child{grid-column:1/-1}
 }

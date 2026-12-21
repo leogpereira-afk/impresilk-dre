@@ -115,9 +115,129 @@ var CemigModelo=(()=>{
     }
     return {ref,cotas,passos};
   }
+  // A referência do PDF pode ser posterior à linha de consumo do extrato GD.
+  // Um saldo zero com leitura é válido. Uma linha vazia de GD não é uma fatura.
+  function leituraConta(portal,uc,mes){
+    const fs=(portal?.faturas||[]).filter(f=>f.uc===uc&&f.mes<=mes);
+    const ref=fs.map(f=>f.mes).sort().at(-1);
+    const ultimas=fs.filter(f=>f.mes===ref);
+    const f=ultimas[0];
+    const invalido=v=>!Number.isFinite(v)||v<0;
+    if(!f||ref<ant(mes)||invalido(f.valor)||invalido(f.saldo)||![30,50,100].includes(f.minimo)||
+       ultimas.some(l=>['valor','saldo','minimo','consumo','tarifa'].some(k=>f[k]!==l[k])))return null;
+    const leituras=[0,1,2].map(i=>{
+      const m=ant(ref,i);
+      const vs=unicos([...fs,...(Array.isArray(f.consumos)?f.consumos:[])]
+        .filter(l=>l.mes===m&&l.consumo!=null).map(l=>l.consumo));
+      return vs.length===1?vs[0]:null;
+    });
+    if(leituras.some(invalido))return null;
+    const consumo=leituras.reduce((s,v)=>s+v,0)/3;
+    return {uc,ref,saldo:f.saldo,consumo,demanda:Math.max(0,consumo-f.minimo),
+      minimo:f.minimo,tarifa:!invalido(f.tarifa)&&f.tarifa>0?f.tarifa:null,valor:f.valor};
+  }
+
+  // Projeção para o próximo ciclo. Cada beneficiária é considerada uma única
+  // vez, somando apenas os créditos das geradoras que já a atendem.
+  function rateioMensal(dados,mes,portal,hoje=mes){
+    const p=periodo(dados,mes),originais=base(p);
+    const pendente=(...motivos)=>({mes,estado:'pendente',motivos,cotas:originais,contas:[],cenarios:[],economia:null});
+    if(!mes||mes!==meses(dados).at(-1))return pendente('Use o último ciclo e aguarde o fechamento de todas as usinas.');
+    if(mes<ant(hoje)||mes>hoje)return pendente('Atualize os extratos das geradoras para conferir o próximo rateio.');
+    const janela=[periodo(dados,ant(mes,2)),periodo(dados,ant(mes)),p];
+    const valido=g=>[g.transferido,g.quota,...g.contas.flatMap(t=>[t.quota,t.recebido])].every(v=>Number.isFinite(v)&&v>=0)
+      &&g.quota<=100&&unicos(g.contas.map(c=>c.uc)).length===g.contas.length
+      &&g.contas.reduce((s,t)=>s+peso(t.quota),peso(g.quota))===peso(100)
+      &&cent(somar(g.contas,'recebido'))===cent(g.transferido)
+      &&g.contas.every(t=>g.quota===100?g.transferido===0:
+        Math.abs(cent(t.recebido)-cent(g.transferido)*t.quota/(100-g.quota))<=1.00001);
+    if(!p.contas.length||janela.some(j=>!j.completo||j.lotes.length!==j.ids.length||!j.validos.every(valido)))
+      return pendente('São necessários três ciclos consecutivos com usinas, cotas e transferências conferidas.');
+    const contas=[],falhas=[];
+    for(const t of p.contas){
+      const f=leituraConta(portal,t.uc,mes);
+      if(t.conflito||portal?.encerrados?.includes(t.uc)||portal?.semGD?.includes(t.uc)||
+        portal?.faturas?.some(l=>l.uc===t.uc&&l.mes>mes)){
+        falhas.push('Confira o vínculo e as leituras da conta •'+t.uc+'.');continue;
+      }
+      if(!f){falhas.push('Confira a última fatura, o saldo e três consumos da conta •'+t.uc+'.');continue;}
+      // Premissa de um ciclo de espera com as cotas já registradas.
+      const apos=Math.max(0,f.saldo+t.recebido-f.demanda);
+      contas.push({...f,apos,recebido:t.recebido,limite:Math.ceil(2*f.demanda/50)*50});
+    }
+    if(falhas.length)return pendente(...falhas);
+    const mapa=new Map(contas.map(t=>[t.uc,t]));
+    const usinas=p.validos.map(g=>{
+      const media=janela.reduce((s,j)=>s+j.validos.find(l=>l.usina===g.usina).transferido,0)/3;
+      return {...g,media,ponto:g.quota<100?media/(100-g.quota):0};
+    });
+    const entrada=(uc,q)=>usinas.reduce((v,g)=>v+(q[chave(g.usina,uc)]||0)*g.ponto,0);
+    for(const c of contas)c.atual=entrada(c.uc,originais);
+    const cotas={...originais};
+    // Redistribuir em pontos inteiros, preservando o vínculo (mínimo proposto
+    // de 1 ponto), a retenção da geradora e duas demandas mensais do doador.
+    // Começar pela maior reserva relativa e pelas faltas sem saldo.
+    const reserva=c=>c.demanda?c.apos/c.demanda:Infinity;
+    const livres=g=>g.contas.filter(t=>t.quota>0).map(t=>mapa.get(t.uc));
+    const folga=g=>livres(g).reduce((v,c)=>v+(reserva(c)>=2?Math.max(0,cotas[chave(g.usina,c.uc)]-1):0),0)*g.ponto;
+    for(const g of [...usinas].sort((a,b)=>folga(b)-folga(a)||a.usina.localeCompare(b.usina))){
+      if(!g.ponto)continue;
+      const ids=livres(g),key=c=>chave(g.usina,c.uc);
+      const falta=c=>c.demanda-entrada(c.uc,cotas)-c.apos;
+      const fontes=ids.slice().sort((a,b)=>reserva(b)-reserva(a)||a.uc.localeCompare(b.uc));
+      for(const de of fontes){
+        const sobra=entrada(de.uc,cotas)-de.demanda;
+        let doar=Math.floor(Math.min(cotas[key(de)]-1,reserva(de)>=2?100:sobra/g.ponto)+1e-8);
+        if(doar<1)continue;
+        for(const para of ids.slice().sort((a,b)=>falta(b)-falta(a)||a.uc.localeCompare(b.uc))){
+          if(de===para)continue;
+          const n=Math.min(doar,Math.floor(falta(para)/g.ponto+1e-8));
+          if(n<1)continue;
+          cotas[key(de)]=(peso(cotas[key(de)])-peso(n))/1e5;
+          cotas[key(para)]=(peso(cotas[key(para)])+peso(n))/1e5;
+          doar-=n;
+        }
+      }
+    }
+    // Repetir separadamente a oferta de cada mês com os vínculos atuais.
+    // Só há ganho na parcela que seria comprada acima do custo mínimo.
+    function cenarios(q){
+      return janela.map(j=>{
+        let economia=0,kwh=0;
+        for(const c of contas){
+          const compra=pesos=>Math.max(0,c.demanda-c.apos-usinas.reduce((s,g)=>{
+            const volume=j.validos.find(l=>l.usina===g.usina).transferido;
+            return s+(g.quota===100?0:volume*(pesos[chave(g.usina,c.uc)]||0)/(100-g.quota));
+          },0));
+          const dif=compra(originais)-compra(q);
+          kwh+=dif;
+          if(Math.abs(dif)>1e-7&&c.tarifa==null)economia=null;
+          if(economia!==null)economia+=dif*c.tarifa;
+        }
+        return {mes:j.mes,transferido:j.transferido,kwh,economia};
+      });
+    }
+    let casos=cenarios(cotas);
+    const media=k=>casos.some(c=>c[k]==null)?null:casos.reduce((s,c)=>s+c[k],0)/3;
+    const aplicar=media('kwh')>0.01&&(media('economia')==null||media('economia')>0.01);
+    if(!aplicar){Object.assign(cotas,originais);casos=cenarios(cotas);}
+    if(simular(p,cotas).erro)return pendente('Confira os totais de cada usina antes de simular.');
+    for(const c of contas){
+      c.proposta=entrada(c.uc,cotas);
+      c.cobertura=c.demanda<=c.proposta?Infinity:c.apos/(c.demanda-c.proposta);
+      c.revisar=c.proposta<c.demanda&&c.apos<=c.limite;
+    }
+    const estado=aplicar?'redistribuir':contas.some(c=>c.revisar)?'acompanhar':'manter';
+    const motivos=contas.filter(c=>c.revisar).map(c=>'Conta •'+c.uc+(c.apos?' com pouca reserva projetada.':' sem reserva projetada.'));
+    if(estado==='acompanhar')motivos.push('Sem remanejamento com ganho estimado e reserva suficiente na origem.');
+    return {estado,mes,motivos,contas,cotas,cenarios:casos,economia:media('economia'),ganho:media('kwh'),
+      usinas:usinas.map(g=>({usina:g.usina,media:g.media,retido:g.quota,
+        cotas:g.contas.map(t=>({uc:t.uc,atual:t.quota,proposta:cotas[chave(g.usina,t.uc)]}))}))};
+  }
+
   // Duração indicativa. Não se somam saldos entre origens ou competências.
   // A UC pode ter saldo positivo publicado antes da leitura do seu consumo.
-  function reservas(dados,mes,cotas){
+  function reservas(dados,mes,cotas,portal){
     const mesesHist=Array.from({length:7},(_,i)=>periodo(dados,ant(mes,i)));
     const p=mesesHist[0],q=cotas||base(p),res={};
     const fonte=mesesHist.slice(0,3);
@@ -156,6 +276,17 @@ var CemigModelo=(()=>{
       res[uc]={uc,usina,pendente,provisorio,conflito:!!atual?.conflito,mes:l?.mes,saldo,ultimo:ultimo?.saldo,mesUltimo:ultimo?.mes,
         expirar:l?.expirar,vencimento:l?.vencimento,consumo,entrada,demanda,ritmo,sem,com,
         inicio:medido?ref[2].mes:null,fim:medido?ref[0].mes:null,hist:hist.slice(0,6).filter(Boolean)};
+      const fat=!usina&&!atual?.conflito&&leituraConta(portal,uc,mes);
+      if(fat&&(!l||fat.ref>=l.mes)){
+        const ritmo=entrada==null?null:fat.demanda-entrada;
+        // Esta projeção parte da fatura e aplica o mesmo ciclo intermediário
+        // da análise mensal, mesmo quando o usuário edita as cotas futuras.
+        const apos=Math.max(0,fat.saldo+(atual?.recebido||0)-fat.demanda);
+        Object.assign(res[uc],{fatura:true,mes:fat.ref,inicio:ant(fat.ref,2),fim:fat.ref,
+          consumo:fat.consumo,demanda:fat.demanda,saldo:fat.saldo,pendente:false,provisorio:false,
+          ritmo,sem:cobertura(fat.saldo,fat.consumo),com:ritmo!==null&&ritmo<=0?Infinity:cobertura(apos,ritmo),
+          expirar:l?.expirar<=fat.saldo?l.expirar:null});
+      }
     }
     return res;
   }
@@ -365,5 +496,5 @@ var CemigModelo=(()=>{
     return {direto:direto/100,total:(direto+cent(linha.consumo))/100,
       valorDireto:taxa==null?null:Math.round(direto*Math.round(taxa*1e5)/1e5)/100};
   }
-  return {contasMensais,consumoGeradoras,consumoDireto,valorGeracao,compararAnos,desempenho,reservas,meses,usinas,periodo,ultimo,referencia,base,sugerir,simular,chave,somar,ant};
+  return {rateioMensal,contasMensais,consumoGeradoras,consumoDireto,valorGeracao,compararAnos,desempenho,reservas,meses,usinas,periodo,ultimo,referencia,base,sugerir,simular,chave,somar,ant};
 })();

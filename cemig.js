@@ -10,6 +10,7 @@ var CemigUI=(()=>{
   let aba='visao',escala='kwh',mesFatura='',ucFatura='',usinaAnterior='';
   let portal=null,dados=[],nomes={},mes='',filtro='',tela='painel',alteracoes={},aviso='',corte=0,versao=0,pasta=null,timer=null,ocupado=false;
   const autorizada=()=>!!state.D&&(state.copiaPrivada&&location.protocol==='file:'||!!state.permissoes?.admin&&AUTH.temCracha());
+  let consultadoEm=0,importado=false;
   let consulta='',sessao='',medicoes=[],investimentos={},historicoConsumo=[];
   const usina=x=>nomes.usinas?.[x]||'Usina •'+x;
   const conta=x=>(nomes.contas?.[x]||'Conta')+' · '+x;
@@ -21,7 +22,7 @@ var CemigUI=(()=>{
   const icones=['M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0','M3 10 12 3l9 7v11H3ZM13 9l-4 5h5l-3 4','M3 7h17l-4-4m4 4-4 4M21 17H4l4-4m-4 4 4 4','M5 3h14v18l-3-2-4 2-4-2-3 2zM8 8h8m-8 4h6'];
   function limpar(){
     aba='visao';escala='kwh';mesFatura=ucFatura=usinaAnterior='';
-    consulta=sessao='';medicoes=[];investimentos={};historicoConsumo=[];
+    consultadoEm=0;importado=false;consulta=sessao='';medicoes=[];investimentos={};historicoConsumo=[];
     versao++;dados=[];nomes={};portal=null;mes=filtro=aviso='';corte=0;tela='painel';alteracoes={};pasta=null;ocupado=false;
     clearInterval(timer);timer=null;
   }
@@ -50,7 +51,7 @@ var CemigUI=(()=>{
       dados=f.lotes;nomes=f.nomes;portal=f.portal;corte=f.corte;mes=M.ultimo(dados);medicoes=f.medicoes||[];
       investimentos=f.investimentos||{};
       historicoConsumo=f.historicoConsumo||[];
-      consulta='pronto';
+      consulta='pronto';consultadoEm=Date.now();
     }else{
       consulta='falha';
       aviso=r?.restrito?'O histórico privado está disponível apenas para o titular autorizado.':
@@ -84,6 +85,7 @@ var CemigUI=(()=>{
   const tempo=n=>n===null||n===undefined?'Sem base':n===Infinity?'Estável':n===0?'Sem reserva':n<1?(n*30<1?'< 1 dia':Math.round(n*30)+(Math.round(n*30)===1?' dia':' dias')):n>60?'> 60 meses':num(n,1)+(Math.round(n*10)===10?' mês':' meses');
   const unidade=id=>nomes.usinas?.[id]?usina(id)+' · '+id:conta(id);
   function etiqueta(r){
+    if(r.fatura)return 'Fatura de '+rot(r.mes);
     if(r.conflito)return 'Divergência no extrato';
     if(r.saldo==null)return 'Aguardando leitura';
     return 'Saldo de '+rot(r.mes)+(r.provisorio?' · parcial':r.pendente?' · última leitura':'');
@@ -114,7 +116,7 @@ var CemigUI=(()=>{
       '<p>Valores em kWh. O traço indica ausência de leitura confirmada.'+(provisorio?' * Saldo parcial.':'')+'</p></details></section>';
   }
   function saldos(p){
-    const mapa=M.reservas(dados,mes);
+    const mapa=M.reservas(dados,mes,null,portal);
     const lista=p.contas.map(c=>mapa[c.uc]).filter(Boolean).sort((a,b)=>(a.com??Infinity)-(b.com??Infinity));
     const geradoras=p.ids.map(x=>mapa[x]).filter(Boolean);
     const curto=lista.filter(r=>r.com!=null&&r.com<1);
@@ -126,7 +128,7 @@ var CemigUI=(()=>{
       '<details class="cg-metodo"><summary>Como estimamos o tempo de reserva</summary>'+
       '<p><b>Sem reposição</b> divide o saldo pelo consumo médio das três últimas leituras consecutivas. Usamos o consumo medido como referência conservadora. O total compensável pode ser menor.</p>'+
       '<p><b>Com o rateio</b> desconta do consumo médio os créditos previstos pelas cotas selecionadas, usando o excedente médio das usinas de '+rot(M.ant(mes,2))+' a '+rot(mes)+'. Para a geradora, comparamos a compensação local com a geração que fica após as transferências. Estável indica que o ritmo médio não reduz a reserva.</p>'+
-      '<p>Um mês equivale a 30 dias na projeção. A duração começa no saldo indicado e pode mudar com geração, consumo, vencimentos e datas de leitura. A parcela a expirar é apenas a próxima informada. O crédito destinado e a compensação da fatura podem ocorrer em ciclos distintos. Cada saldo é contado uma vez.</p></details></section>';
+      '<p>Um mês equivale a 30 dias na projeção. Nas contas com fatura detalhada, descontamos o mínimo da ligação para a projeção com rateio e consideramos um ciclo de espera. A duração começa no saldo projetado e pode mudar com geração, consumo, vencimentos e datas de leitura. A parcela a expirar é apenas a próxima informada. O crédito destinado e a compensação da fatura podem ocorrer em ciclos distintos. Cada saldo é contado uma vez.</p></details></section>';
   }
   const brl=v=>Number.isFinite(v)?dinheiro(v):'—';
   const cicloConta=()=>mesFatura||mes;
@@ -477,17 +479,17 @@ var CemigUI=(()=>{
     return '<section class="cg-caixa cg-graf"><div class="cg-linha"><h2>Injeção mensal</h2><span>kWh</span></div><div class="cg-legenda">'+p.ids.map(id=>'<span>'+titulo(id)+'</span>').join('')+'</div><div class="cg-barras">'+barras+'</div><div class="cg-legenda">'+rot(ciclos[0].mes)+' a '+rot(fim)+(ciclos.some(c=>!c.completo)?' · * Leitura parcial':'')+'</div><div class="cg-resumo">'+p.ids.map(id=>'<div>'+titulo(id)+'<strong>'+kwh(p.validos.find(r=>r.usina===id)?.geracao)+'</strong></div>').join('')+'</div></section>';
   }
   function distribuicao(p){
-    const mapa=M.reservas(dados,mes);
+    const mapa=M.reservas(dados,mes,null,portal);
     const itens=p.contas.map(t=>{
       const r=mapa[t.uc];
       const peso=p.transferido?100*t.recebido/p.transferido:null;
       return '<details class="cg-conta"><summary><span>'+esc(conta(t.uc))+'</span><strong>'+kwh(t.recebido)+'</strong><em>'+pct(peso==null?null:Math.round(peso*10)/10)+'</em><span class="cg-faixa">'+t.origens.map(l=>'<i style="width:'+(p.transferido?100*l.recebido/p.transferido:0)+'%;background:'+cor(l.usina)+'"></i>').join('')+'</span><small class="cg-compacto">'+(r&&r.saldo!=null?'Saldo '+rot(r.mes)+(r.provisorio?' parcial':'')+' · '+kwh(r.saldo)+' <b>'+tempo(r.com)+'</b>':'Saldo a conferir')+'</small></summary>'+
         t.origens.map(l=>'<div class="cg-linha"><span>'+titulo(l.usina)+' · cota '+pct(l.quota)+'</span><b>'+kwh(l.recebido)+'</b></div>').join('')+
-        '<p>'+(t.conflito?'Há informações divergentes para esta conta.':(t.leitura?'Consumo '+kwh(t.consumo)+' · Compensação '+kwh(t.compensacao):'Consumo sem leitura confirmada')+(t.leitura||t.saldo?' · Saldo informado '+kwh(t.saldo):'')+(t.expirar>0?' · A expirar '+kwh(t.expirar)+' em '+rot(t.vencimento):''))+'</p></details>';
+        '<p>'+(t.conflito?'Há informações divergentes para esta conta.':(r?.fatura?'Fatura de '+rot(r.mes)+' · Saldo confirmado '+kwh(r.saldo):(t.leitura?'Consumo '+kwh(t.consumo)+' · Compensação '+kwh(t.compensacao):'Consumo sem leitura confirmada')+(t.leitura||t.saldo?' · Saldo informado '+kwh(t.saldo):'')+(t.expirar>0?' · A expirar '+kwh(t.expirar)+' em '+rot(t.vencimento):'')))+'</p></details>';
     }).join('');
     return '<section class="cg-caixa"><div class="cg-linha"><h2>Créditos por conta</h2><span>'+rot(mes)+'</span></div><p>Parcela do total distribuído. Abra uma conta para ver as cotas por usina.</p>'+(itens||'<p>Sem distribuição confirmada neste ciclo.</p>')+'</section>';
   }
-  const tabela=(rotulo,colunas,linhas)=>'<div class="g-scroll" role="region" tabindex="0" aria-label="'+esc(rotulo)+'"><table class="g-table"><thead><tr>'+colunas.map((k,i)=>'<th scope="col" class="'+(i?'g-num':'')+'">'+esc(k)+'</th>').join('')+'</tr></thead><tbody>'+linhas.map(r=>'<tr><th scope="row">'+r[0]+'</th>'+r.slice(1).map(t=>'<td class="g-num">'+t+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+  const tabela=(rotulo,colunas,linhas)=>'<div class="g-scroll" role="region" tabindex="0" aria-label="'+esc(rotulo)+'"><table class="g-table"><thead><tr>'+colunas.map((k,i)=>'<th scope="col" class="'+(i?'g-num':'')+'">'+esc(k)+'</th>').join('')+'</tr></thead><tbody>'+linhas.map(r=>'<tr><th scope="row">'+r[0]+'</th>'+r.slice(1).map((t,i)=>'<td class="g-num" data-rotulo="'+esc(colunas[i+1])+'">'+t+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
   function historico(){
     const ps=M.meses(dados).reverse().map(m=>M.periodo(dados,m,filtro));
     const cab=['Ciclo','Injeção','Da rede','Compensada','Transferida','Leitura'];
@@ -511,16 +513,63 @@ var CemigUI=(()=>{
     const texto=linhas.map(r=>r.map(c=>'"'+String(c).replaceAll('"','""')+'"').join(';')).join('\r\n');
     download('Cemig-GD-'+(filtro||'usinas')+'-'+M.meses(dados).at(-1)+'.csv','\uFEFF'+texto,'text/csv;charset=utf-8');
   }
-  function orientar(p,s){
-    const ref=s.ref;
-    if(!ref||!s.passos.length)return '<p>'+(ref?'Não foi identificado ajuste entre as contas atuais com reserva suficiente.':'Sem dois ciclos consecutivos de consumo confirmado para todas as contas. Ajuste os percentuais apenas para simular.')+'</p>';
-    return '<p>'+s.passos.map(t=>'<b>'+esc(usina(t.usina))+'</b> · Teste transferir '+num(t.pontos)+' pontos percentuais de '+esc(conta(t.de))+' para '+esc(conta(t.para))+'.').join(' ')+'</p>'+
-      '<p>Referência de consumo médio de '+rot(ref.inicio)+' e '+rot(ref.fim)+' e saldo ao fim do segundo mês. Limite simulado de 10 pontos por usina. Confira as leituras mais recentes antes de decidir.</p>';
+  function planoMensal(){
+    const hoje=new Date().toLocaleDateString('sv-SE',{timeZone:'America/Sao_Paulo'}).slice(0,7);
+    return M.rateioMensal(dados,mes,portal,hoje);
   }
-  function saida(p,s){
+  function chamadaRateio(s,curta=false){
+    const mudar=s.estado==='redistribuir',pendente=s.estado==='pendente';
+    const nomesAlterados=s.usinas?.filter(g=>g.cotas.some(c=>c.atual!==c.proposta)).map(g=>esc(usina(g.usina)));
+    const chamada=mudar?'Revisar rateio · '+nomesAlterados.join(' e '):
+      pendente?'Aguardando dados para o rateio':s.estado==='acompanhar'?'Acompanhar reservas':'Manter o rateio';
+    const criticas=s.contas.filter(c=>c.revisar).map(c=>esc(conta(c.uc)));
+    const nota=pendente?(curta?esc(s.motivos[0]):s.motivos.map(v=>esc(v)).join(' ')):
+      (criticas.length?'Reserva projetada baixa ou esgotada em '+criticas.join(' e ')+'. ':'')+
+      (mudar?'Revisar na primeira fatura após a mudança.':s.estado==='acompanhar'?'Sem troca vantajosa com a reserva disponível.':'O cenário atual dispensa mudança de percentuais.');
+    const destaque=mudar?'<div class="cg-cifra"><strong class="cg-mais">'+(s.economia==null?kwh(s.ganho):brl(s.economia))+'</strong><small>Redução média simulada por mês</small></div>':'';
+    return '<div class="cg-decisao" data-estado="'+s.estado+'"><div><small>RATEIO MENSAL · '+rot(mes)+' · TODAS AS USINAS</small><h2>'+chamada+'</h2><p>'+nota+'</p></div>'+
+      destaque+(curta?'<button class="cg-btn" data-ir="rateio">Ver análise →</button>':mudar?'<button class="cg-btn cg-acao" data-cg="testar">Simular proposta</button>':'')+'</div>';
+  }
+  function analiseRateio(curta=false){
+    // Não reconstituir um conselho histórico com dados de hoje.
+    if(mes!==M.ultimo(dados)&&mes!==M.meses(dados).at(-1))
+      return curta?'':'<div class="cg-alerta">Ciclo histórico. <button class="cg-link" data-cg="ultimo">Ver análise recente</button></div>';
+    const s=planoMensal(),abertura='<section class="cg-caixa cg-plano">'+chamadaRateio(s,curta);
+    if(curta||s.estado==='pendente')return abertura+'</section>';
+    const itens=s.usinas.map(g=>{
+      const muda=g.cotas.some(c=>c.proposta!==c.atual);
+      return '<div class="cg-origem-plano"><div class="cg-linha"><h3>'+titulo(g.usina)+'</h3><span>'+(muda?'Ajustar':'Manter')+' · '+num(g.media,0)+' kWh/mês</span></div>'+
+        '<div class="cg-parcela"><small>Beneficiária</small><small>Hoje</small><small>Proposta</small></div>'+
+        g.cotas.slice().sort((a,b)=>b.proposta-a.proposta).map(c=>'<div class="cg-parcela"><span>'+esc(conta(c.uc))+'</span><span>'+pct(c.atual)+'</span><b class="'+(c.proposta===c.atual?'':'cg-nova')+'">'+pct(c.proposta)+'</b></div>').join('')+
+        (g.retido?'<div class="cg-parcela"><span>Retido na usina</span><span>'+pct(g.retido)+'</span><b>'+pct(g.retido)+'</b></div>':'')+
+        '<div class="cg-parcela cg-total"><b>Total</b><b>100%</b><b>100%</b></div></div>';
+    }).join('');
+    const linhas=s.contas.slice().sort((a,b)=>a.cobertura-b.cobertura).map(c=>[
+      esc(conta(c.uc)),rot(c.ref),brl(c.valor),num(c.consumo,1),num(c.saldo),num(c.atual),'<b>'+num(c.proposta)+'</b>',
+      '<b class="'+(c.revisar?'cg-menos':'cg-mais')+'">'+tempo(c.cobertura)+'</b>']);
+    const limites=s.contas.filter(c=>c.proposta<c.atual&&c.limite>0).map(c=>esc(conta(c.uc))+' em '+kwh(c.limite));
+    const demanda=s.contas.reduce((v,c)=>v+c.demanda,0),oferta=s.usinas.reduce((v,g)=>v+g.media,0);
+    const casos=s.cenarios.map(c=>'<div><small>'+rot(c.mes)+' · '+kwh(c.transferido)+'</small><b>'+(c.economia==null?kwh(c.kwh):brl(c.economia))+'</b></div>').join('');
+    return abertura+'<div class="cg-dupla">'+itens+'</div>'+
+      '<p>Excedente médio de <b>'+num(oferta,0)+' kWh/mês</b> para uma demanda compensável de <b>'+num(demanda,0)+' kWh/mês</b>. '+
+      (demanda>oferta?'A reserva ou a compra de energia precisa cobrir os '+num(demanda-oferta,0)+' kWh restantes. ':'')+
+      (limites.length?'Reavaliar quando o saldo se aproximar de dois meses de demanda. <b>'+limites.join(' e ')+'.</b>':'')+'</p>'+
+      '<details class="cg-metodo cg-conta-plano"><summary>Consumo, reservas e economia por cenário</summary>'+
+      tabela('Projeções por beneficiária em kWh',['Beneficiária','Referência','Fatura','Média (kWh)','Saldo (kWh)','Crédito atual¹','Proposto¹','Reserva após ajuste'],linhas)+
+      '<p>¹ Créditos mensais em kWh com o excedente médio dos três ciclos. O saldo vem da última fatura disponível de cada conta. A reserva projetada considera um ciclo de espera com os créditos do extrato e depois os percentuais propostos.</p>'+
+      '<h3>Redução estimada por volume distribuído</h3><div class="cg-casos">'+casos+'</div>'+
+      '<p>Cada cenário repete o excedente daquele mês, mantendo o consumo médio das três últimas leituras e o mínimo de cada ligação. A estimativa usa a tarifa de energia das faturas, preserva a iluminação pública e não altera contas emitidas. Se faltar tarifa, mostramos a diferença em kWh.</p>'+
+      '<p>Usamos pontos percentuais inteiros e mantemos os vínculos, com pelo menos 1% onde já há essa participação. A prioridade é cobrir faltas sem esgotar reservas de outras contas. Os saldos ficam nas unidades originais. O resultado varia com o consumo e a geração.</p></details>'+
+      '<small>Nenhuma alteração é enviada à Cemig.</small></section>';
+  }
+  function orientar(s){
+    if(s.estado==='redistribuir')return '<p>Teste os percentuais da análise mensal e confira o efeito com o excedente deste ciclo. '+(s.economia==null?'':'Redução média simulada nos três cenários de '+brl(s.economia)+'.')+'</p>';
+    return '<p>'+esc(s.motivos.join(' ')||'A análise indica manter o rateio.')+' Você pode testar outras cotas manualmente.</p>';
+  }
+  function saida(p){
     const calc=M.simular(p,alteracoes);
     if(calc.erro)return '<div class="cg-alerta" role="alert">'+esc(calc.erro)+'</div>';
-    const atual=M.reservas(dados,mes),novo=M.reservas(dados,mes,alteracoes);
+    const atual=M.reservas(dados,mes,null,portal),novo=M.reservas(dados,mes,alteracoes,portal);
     return tabela('Simulação de recebimentos em kWh',['Conta','Recebido','Simulado','Variação','Saldo (kWh)','Duração atual','Após ajuste'],calc.contas.map(t=>{
       const r=atual[t.uc];
       return [esc(conta(t.uc)),num(t.antes),'<b>'+num(t.previsto)+'</b>','<b class="'+(t.delta>0?'cg-mais':t.delta<0?'cg-menos':'')+'">'+(t.delta>0?'+':'')+num(t.delta)+'</b>',num(r?.saldo)+' · '+rot(r?.mes)+(r?.provisorio?'*':''),tempo(r?.com??null),tempo(novo[t.uc]?.com??null)];
@@ -535,10 +584,10 @@ var CemigUI=(()=>{
   }
   function simulador(p){
     if(!p.completo||!p.contas.length)return '<div class="cg-alerta">O rateio precisa das usinas conferidas no mesmo mês. <button data-cg="ultimo" class="cg-link">Ver último mês completo</button></div>';
-    const s=M.sugerir(dados,p);
+    const s=planoMensal();
     if(!Object.keys(alteracoes).length)alteracoes=M.base(p);
     return '<section class="cg-caixa cg-sug"><div class="cg-linha"><h2>Redistribuição para um próximo ciclo</h2><span>Simulação · '+rot(mes)+'</span></div>'+
-      orientar(p,s)+'<div class="cg-grupo">'+(s.passos.length?'<button class="cg-btn cg-acao" data-cg="sugestao">Testar sugestão</button>':'')+
+      orientar(s)+'<div class="cg-grupo">'+(s.estado==='redistribuir'?'<button class="cg-btn cg-acao" data-cg="sugestao">Testar sugestão</button>':'')+
       '<button class="cg-btn" data-cg="restaurar">Repor cotas do extrato</button></div><div id="cgEfeito" aria-live="polite" style="grid-column:1/-1">'+efeito(p)+'</div></section>'+
       '<div class="cg-dupla">'+p.validos.map(g=>'<section class="cg-caixa"><div class="cg-linha"><h2>'+titulo(g.usina)+'</h2><b>'+kwh(g.transferido)+'</b></div>'+
         '<p>Instalação •'+g.usina+' · '+(g.quota?pct(g.quota)+' mantidos na usina':'A soma das cotas deve ser 100%')+'</p>'+
@@ -546,8 +595,8 @@ var CemigUI=(()=>{
           const chave=M.chave(g.usina,t.uc);
           return '<label class="cg-cota"><span>'+esc(conta(t.uc))+'<small>Cota no extrato · '+pct(t.quota)+'</small></span><input aria-label="'+esc(usina(g.usina)+' · '+conta(t.uc)+' em %')+'" inputmode="decimal" type="text" maxlength="9" data-cota="'+chave+'" value="'+(Number.isFinite(alteracoes[chave])?num(alteracoes[chave],5):'')+'"> %</label>';
         }).join('')+'<div class="cg-linha"><span>Total da usina</span><strong data-total="'+g.usina+'"></strong></div></section>').join('')+'</div>'+
-      '<section class="cg-caixa"><h2>Impacto por conta</h2><div id="cgResultado" aria-live="polite">'+saida(p,s)+'</div>'+
-      '<p>A compensação local já foi considerada no excedente transferido. Os kWh simulados usam esse excedente do ciclo. A duração usa médias de três ciclos e as cotas indicadas. O asterisco identifica um saldo parcial. A simulação mantém o saldo na conta original. Confira os saldos com leitura pendente antes de decidir.</p><b>Nenhuma solicitação é enviada à Cemig.</b></section>';
+      '<section class="cg-caixa"><h2>Impacto por conta</h2><div id="cgResultado" aria-live="polite">'+saida(p)+'</div>'+
+      '<p>A compensação local já foi considerada no excedente transferido. Os kWh simulados usam esse excedente do ciclo. A duração usa médias de três ciclos e as cotas indicadas. Quando há fatura detalhada, considera o mínimo de faturamento e um ciclo de espera. O asterisco identifica um saldo parcial. A simulação mantém o saldo na conta original. Confira os saldos com leitura pendente antes de decidir.</p><b>Nenhuma solicitação é enviada à Cemig.</b></section>';
   }
   function totais(){
     const p=periodo();
@@ -565,18 +614,22 @@ var CemigUI=(()=>{
     const posterior=parcial&&u>mes?' <button class="cg-link" data-ciclo="'+u+'">'+rot(u)+' parcial · ver leitura</button>':'';
     const nota=p.completo?'':'<div class="cg-alerta">Parcial · '+p.faltam.map(t=>esc(usina(t))).join(', ')+' sem fechamento. '+(p.validos.length?'Totais apenas das geradoras conferidas.':'Sem valores consolidados.')+' <button data-cg="ultimo" class="cg-link">Último ciclo completo</button></div>';
     const origem='<div class="cg-origem">Saldo GD · Cemig · '+(p.completo?'Injeção e rateio conferidos':'Leitura parcial')+(corte?' · Dados de '+new Date(corte).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'}):'')+posterior+'</div>'+nota;
-    if(aba==='visao')return origem+resumo(consumo)+'<div class="cg-paineis">'+tendencia(consumo)+ponte(consumo)+'</div>'+leitura(consumo);
+    if(aba==='visao')return origem+resumo(consumo)+analiseRateio(true)+'<div class="cg-paineis">'+tendencia(consumo)+ponte(consumo)+'</div>'+leitura(consumo);
     if(aba==='consumo')return origem+consumoLocal(consumo)+producao(p)+comparativo();
     if(aba==='valores')return origem+valores(consumo);
-    return origem+'<div class="cg-dupla">'+grafico(p)+distribuicao(p)+'</div>'+
+    return origem+analiseRateio()+'<div class="cg-dupla">'+grafico(p)+distribuicao(p)+'</div>'+
       '<section class="cg-caixa"><div class="cg-linha"><h2>Usinas e rateio</h2><span>Créditos de '+rot(p.mes)+'</span></div>'+
       p.ids.map(id=>{
-        const g=p.validos.find(l=>l.usina===id),r=M.reservas(dados,mes)[id];
+        const g=p.validos.find(l=>l.usina===id),r=M.reservas(dados,mes,null,portal)[id];
         return '<div class="cg-usina"><span><b>'+titulo(id)+'</b><small>Instalação •'+id+'</small></span><span>'+ (g?'Distribuído <b>'+kwh(g.transferido)+'</b><small>Saldo '+kwh(g.saldo)+' · '+tempo(r.com)+'</small>':'Sem fechamento')+'</span><div>'+(g?.contas||[]).map(c=>'<span>'+esc(conta(c.uc))+' <b>'+pct(c.quota)+'</b></span>').join('')+'</div></div>';
       }).join('')+'</section>'+saldos(p)+historico();
   }
   function pagina(){
     if(!autorizada()){limpar();return '<div class="cg-caixa">O acesso aos extratos de energia é restrito à administração financeira.</div>';}
+    // Uma sessão longa busca o novo ciclo ao reabrir a visão. Preservar
+    // simulações e importações locais, que ainda não foram salvas.
+    if(consulta==='pronto'&&!importado&&!pasta&&tela==='painel'&&aba==='visao'&&
+      Date.now()-consultadoEm>6*3600e3&&mes===M.ultimo(dados))limpar();
     iniciar();
     if(!dados.length&&!state.copiaPrivada&&consulta!=='falha')return '<div id="cg" class="g-body"><section class="cg-caixa" role="status">Consultando os extratos de geração e os saldos das unidades…</section></div>';
     const corpo=dados.length?(tela==='painel'?abas():'')+topo()+(tela==='painel'?painel(periodo()):simulador(periodo())):
@@ -616,7 +669,7 @@ var CemigUI=(()=>{
         if(automatico)return;
         aviso='Os dados já estavam no painel. Nenhuma energia foi somada outra vez.';return;
       }
-      dados=unidos;corte=data;mes=M.ultimo(dados);filtro='';tela='painel';aba='visao';mesFatura=ucFatura='';alteracoes={};
+      importado=true;dados=unidos;corte=data;mes=M.ultimo(dados);filtro='';tela='painel';aba='visao';mesFatura=ucFatura='';alteracoes={};
       aviso='Dados atualizados nesta sessão. Último ciclo com todas as geradoras conferidas · '+rot(M.meses(dados).filter(m=>M.periodo(dados,m).completo).at(-1));
     }catch{
       if(marca===versao)aviso='Carga interrompida. Verifique se os arquivos são extratos GD de autoconsumo geral, um por geradora, sem dados conflitantes. A base anterior foi mantida.';
@@ -678,7 +731,7 @@ var CemigUI=(()=>{
       const k=e.target.dataset.cota;if(!k||!autorizada()||!Object.hasOwn(alteracoes,k))return;
       const v=e.target.value.trim();
       alteracoes[k]=/^\d{1,3}([,.]\d{1,5})?$/.test(v)?Number(v.replace(',','.')):NaN;
-      const p=periodo();totais();$$('cgEfeito').innerHTML=efeito(p);$$('cgResultado').innerHTML=saida(p,M.sugerir(dados,p));
+      const p=periodo();totais();$$('cgEfeito').innerHTML=efeito(p);$$('cgResultado').innerHTML=saida(p);
     };
     el.onclick=e=>{
       const b=e.target.closest('button');if(!b||!autorizada())return;
@@ -708,7 +761,15 @@ var CemigUI=(()=>{
         if(a==='simular'){usinaAnterior=filtro;filtro='';}else filtro=usinaAnterior;
         tela=a;alteracoes={};
       }
-      else if(a==='sugestao'){alteracoes=M.sugerir(dados,periodo()).cotas;}
+      else if(a==='sugestao'||a==='testar'){
+        const s=planoMensal();
+        if(s.estado!=='redistribuir'){redesenhar();return;}
+        if(a==='testar'){usinaAnterior=filtro;filtro='';tela='simular';}
+        alteracoes=s.cotas;
+        redesenhar('[data-cg="sugestao"]');
+        if(a==='testar')$$('cg').scrollIntoView({block:'start'});
+        return;
+      }
       else if(a==='restaurar')alteracoes=M.base(periodo());
       else return;
       redesenhar(m?'[data-ciclo="'+m+'"]':a==='simular'||a==='painel'?'.cg-acao':'[data-cg="'+a+'"]');
