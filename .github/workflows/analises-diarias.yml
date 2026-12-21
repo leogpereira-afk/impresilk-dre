@@ -1,0 +1,37 @@
+name: Análises diárias do DRE
+on:
+  schedule:
+    # 07h17 em Brasília. Execução isolada após a coleta de caixa das 06h.
+    - cron: '17 10 * * *'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: dre-analises-diarias
+  cancel-in-progress: false
+jobs:
+  atualizar:
+    if: github.ref == 'refs/heads/main' && github.repository == 'leogpereira-afk/impresilk-dre'
+    runs-on: ubuntu-latest
+    timeout-minutes: 85
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Testar as regras das três fontes sem dados reais
+        run: |
+          python3 -B scripts/analises/comercial/test_comercial.py
+          python3 -B scripts/analises/rh/test_rh.py
+          node --test scripts/analises/financeiro/financeiro.test.mjs
+      - name: Atualizar e conciliar a posição restrita à Direção
+        env:
+          DRE_MACHINE_TOKEN: ${{ secrets.DRE_MACHINE_TOKEN }}
+        run: |
+          umask 077
+          python3 -B scripts/analises/atualizar.py || {
+            echo "Nova tentativa em cinco minutos. A última posição válida permanece disponível."
+            sleep 300
+            python3 -B scripts/analises/atualizar.py
+          }
