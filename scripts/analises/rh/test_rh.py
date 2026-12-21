@@ -39,6 +39,20 @@ class TesteRH(unittest.TestCase):
         d=testar([evento('1')],[titulo('1'),titulo('2'),titulo('3',origem=0),titulo('4',origem=42)])
         self.assertEqual([b['documento'] for b in d['pagamentos']],['1','2','4'])
         self.assertEqual(len(d['aConferir']),1)
+    def test_titulo_em_revisao_nao_confirma_origem_para_outro(self):
+        for caso, original in [
+            ('data divergente', titulo('1',data='2026-12-02')),
+            ('sem baixa', titulo('1',pagamentos=[])),
+            ('rubrica a validar', titulo('1',plano='2.12.1')),
+        ]:
+            with self.subTest(caso=caso):
+                d=testar([evento('1')],[original,titulo('2')])
+                self.assertFalse(d['pagamentos'])
+                self.assertEqual({r['documento'] for r in d['aConferir']},{'1','2'})
+    def test_origem_com_outra_confirmacao_valida(self):
+        d=testar([evento('1'),evento('2')],[titulo('1',data='2026-12-02'),titulo('2'),titulo('3')])
+        self.assertEqual([r['documento'] for r in d['pagamentos']],['2','3'])
+        self.assertEqual([r['documento'] for r in d['aConferir']],['1'])
     def test_conflito_de_pessoa(self):
         d=testar([evento('1'),evento('2',p='b')],[titulo('1'),titulo('2'),titulo('3')])
         self.assertEqual(len(d['pagamentos']),2);self.assertEqual(len(d['aConferir']),1)

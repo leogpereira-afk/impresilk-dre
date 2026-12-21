@@ -54,8 +54,9 @@ var SilkMetricas=(()=>{
   }
   const code=(x,key)=>JSON.stringify([x.empresa||'',x[key]]);
   const confirmed=x=>x.id!=null&&x.cancelado!==true&&x.substituido!==true;
+  const itensValidos=xs=>uniq(xs.filter(x=>!x.cancelado&&!x.substituido),x=>x.id==null?x:code(x,"id"));
   function vendas(xs){
-    xs=uniq(xs.filter(x=>!x.cancelado&&!x.substituido),x=>x.id==null?x:code(x,"id"));
+    xs=itensValidos(xs);
     const eleg=xs.filter(x=>x.bruto>0&&num(x.desconto));
     const ok=xs.filter(x=>num(x.liquido)&&num(x.custo)&&num(x.variaveis)&&(num(x.comissao)||x.comissaoIncluida===true));
     const valor=known(xs,x=>x.liquido),bruto=known(eleg,x=>x.bruto),desconto=known(eleg,x=>x.desconto);
@@ -69,14 +70,17 @@ var SilkMetricas=(()=>{
       ticket:ratio(valor,qtd),quantidade:xs.length&&xs.every(x=>x.unidade&&x.unidade===xs[0].unidade&&num(x.quantidade))?sum(xs,x=>x.quantidade):null};
   }
   function simular(xs,pp){
-    const r=xs.filter(x=>x.bruto>0&&num(x.desconto)&&num(x.liquido));
+    // Ajustes sem desconto elegível continuam no total da venda, com ganho zero.
+    const r=itensValidos(xs);
+    const elegivel=x=>x.bruto>0&&num(x.desconto)&&x.desconto>=0&&num(x.liquido);
     const novos=r.map(x=>{
+      if(!elegivel(x))return x;
       const ganho=round(Math.min(x.desconto,Math.max(0,x.bruto*pp/100)));
       return {...x,desconto:round(x.desconto-ganho),liquido:round(x.liquido+ganho),
         variaveis:num(x.variaveis)?round(x.variaveis+ganho*(x.taxaProporcional||0)):null};
     });
     const antes=vendas(r),depois=vendas(novos);
-    return {antes,depois,ganho:diff(depois.valor,antes.valor),itens:r.length};
+    return {antes,depois,ganho:diff(depois.valor,antes.valor),itens:r.filter(elegivel).length};
   }
   const faixas=['1 a 7','8 a 15','16 a 30','31 a 60','61 a 90','Acima de 90'];
   const faixa=d=>faixas[[7,15,30,60,90,Infinity].findIndex(n=>d<=n)];
@@ -92,13 +96,17 @@ var SilkMetricas=(()=>{
       const reconstruido=round(Math.max(0,x.valor-total-(x.dataAbatimento>p.ate?0:x.abatimento||0)));
       const saldo=adiantado?null:p.ate===corte&&num(x.saldo)?x.saldo:x.historico===false||!x.emissao?null:reconstruido;
       const atraso=d?days(p.ate,d):null;
-      const exigivel=!adiantado&&between(d,p)&&x.valor>0;
-      const pontual=d?round(Math.max(0,Math.min(x.valor,sum(pg.filter(b=>b.data<=d),b=>b.principal??b.valor)))):null;
+      // Pontualidade usa só o abatimento comprovado até o vencimento.
+      // Desconto posterior não altera a obrigação original, nem conta como dinheiro recebido.
+      const abatido=x.dataAbatimento&&x.dataAbatimento<=d&&x.dataAbatimento<=p.ate&&x.abatimento>0?x.abatimento:0;
+      const valorExigivel=round(Math.max(0,x.valor-abatido));
+      const exigivel=!adiantado&&between(d,p)&&valorExigivel>0;
+      const pontual=d?round(Math.max(0,Math.min(valorExigivel,sum(pg.filter(b=>b.data<=d),b=>b.principal??b.valor)))):null;
       const emAberto=saldo>0;
       const situacao=saldo==null?'A conferir':!emAberto?'Liquidado':!d?'Sem vencimento':atraso>0?'Vencido':atraso===0?'Vence hoje':'A vencer';
-      titulos.push({...x,pg,exigivel,saldo,pontual,atraso,situacao,faixa:situacao==='Vencido'?faixa(atraso):null});
+      titulos.push({...x,pg,exigivel,valorExigivel,saldo,pontual,atraso,situacao,faixa:situacao==='Vencido'?faixa(atraso):null});
     }
-    const coorte=titulos.filter(t=>t.exigivel),exigido=sum(coorte,t=>t.valor),emDia=sum(coorte,t=>t.pontual);
+    const coorte=titulos.filter(t=>t.exigivel),exigido=sum(coorte,t=>t.valorExigivel),emDia=sum(coorte,t=>t.pontual);
     const abertos=titulos.filter(t=>t.saldo>0),vencidos=abertos.filter(t=>t.atraso>0);
     const disponivel=titulos.some(t=>t.saldo!=null);
     const saldo=disponivel?sum(abertos,t=>t.saldo):null,vencido=disponivel?sum(vencidos,t=>t.saldo):null;
@@ -111,7 +119,7 @@ var SilkMetricas=(()=>{
     return {titulos,exigido,emDia,pagamentos,vencido,saldo,hoje:sum(abertos.filter(t=>t.atraso===0),t=>t.saldo),
       futuro:sum(abertos.filter(t=>t.atraso<0),t=>t.saldo),vencidos,risco:ratio(vencido,saldo),
       recebido:known(pagamentos,b=>b.valor),tardio:sum(atrasados,b=>b.valor),
-      pontual:ratio(emDia,exigido),pontualN:ratio(coorte.filter(t=>t.pontual===t.valor).length,coorte.length),
+      pontual:ratio(emDia,exigido),pontualN:ratio(coorte.filter(t=>t.pontual===t.valorExigivel).length,coorte.length),
       coorte:coorte.length,resta:known(coorte,x=>x.saldo),inadimplentes:vencidos.length,
       atrasoMedio:prazo(atrasados,b=>days(b.data,b.t.vencimento),b=>b.principal??b.valor),
       concedido:prazo(coorte,t=>days(t.vencimento,t.emissao),t=>t.valor),efetivo:prazo(pagamentos,b=>days(b.data,b.t.emissao),b=>b.principal??b.valor)};
@@ -140,5 +148,10 @@ var SilkMetricas=(()=>{
       pago:known(diretos,reverte),estornos:sum(estornos,x=>Math.abs(x.valor)),antes:sum(diretos.filter(x=>x.tipo!=='estorno'),x=>x.valor),
       custo:known(custos,x=>x.valor),custos,ultimo:diretos[0]?.data};
   }
-  return {between,month,days,iso,end,shift,dates,months,abc,vendas,simular,faixas,carteira,extrato,despesas,group,uniq,confirmed,code,sum,known,ratio,diff,delta,round};
+  function comMovimento(x,view){
+    if(view==='pessoas')
+      return [x.pago,x.pend,x.custo,x.extras,x.anterior,x.os].some(v=>num(v)&&v!==0)||!!x.ultimo;
+    return x.valor!==0||!!(x.vencido||x.pend||x.anterior||x.recebido||x.c?.saldo||x.classe==='Sem base');
+  }
+  return {between,month,days,iso,end,shift,dates,months,abc,vendas,simular,faixas,carteira,extrato,despesas,group,uniq,confirmed,code,sum,known,ratio,diff,delta,round,comMovimento};
 })();

@@ -22,6 +22,7 @@ jobs:
           persist-credentials: false
       - name: Testar as regras das três fontes sem dados reais
         run: |
+          python3 -B scripts/analises/test_atualizar.py
           python3 -B scripts/analises/comercial/test_comercial.py
           python3 -B scripts/analises/rh/test_rh.py
           node --test scripts/analises/financeiro/financeiro.test.mjs

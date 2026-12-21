@@ -18,6 +18,7 @@ function restaurarRota(){
  // Comparar com o próprio mês ou com um mês inválido abre sem comparação (N22).
  if(q.has('comparar')){const c=q.get('comparar');state.comparar=c&&c!==state.periodo&&F.periodo(c)?c:'';}
  if(['caixa','competencia'].includes(q.get('base')))dreUI.base=q.get('base');
+ if(state.view==='inteligencia'&&typeof SilkAnalises!=='undefined')SilkAnalises.lerRota(q);
  if(typeof custoUI!=='undefined'&&state.view==='custos'){
   const codigo=k=>/^2(?:\.\d+)*$/.test(q.get(k)||'')?q.get(k):'';
   custoUI.grupo=codigo('custogrupo')||'2.5';custoUI.conta=codigo('custoconta')||'';custoUI.busca=(q.get('custobusca')||'').slice(0,200);
@@ -39,6 +40,7 @@ function restaurarRota(){
 }
 function gravarRota(){
  if(typeof location==='undefined'||!rotaLida)return;const p=new URLSearchParams({tela:state.view,mes:state.periodo,comparar:state.comparar,base:dreUI.base});
+ if(state.view==='inteligencia'&&typeof SilkAnalises!=='undefined')SilkAnalises.escreverRota(p);
  if(state.view==='detalhe'){p.set('busca',state.consulta);p.set('tipo',state.tipo);p.set('grupo',state.grupo);if(state.contaSelecionada)p.set('conta',state.contaSelecionada);if(typeof planoUI!=='undefined'){if(planoUI.aba==='planilha')p.set('aba','planilha');if(planoUI.juntas!=null)p.set('juntas',planoUI.juntas?'1':'0');}}
  // Área e fonte: as do link ainda não montado (o app zera depois do mount) ou as da tela.
  if(state.view==='indicadores'){const r=state.indicadoresRota||(typeof window!=='undefined'?window.DREIndicadores?.rota?.():null);if(r?.area){p.set('area',r.area);p.set('fonte',r.fonte||'');}}

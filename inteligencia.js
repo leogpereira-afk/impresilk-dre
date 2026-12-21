@@ -22,6 +22,43 @@ var SilkAnalises=(()=>{
   let D,s,p,q,items,titles,cards,graphs,alerts,report,rows,actions=[],drawActions=[],custom={},presets={},epoch=0,request=null,error='',sub=false;
   let drawing=false,previous,opened=new Set(),timer;
   const validade=5*60*1000;
+  // Só a tela e o período são públicos. Buscas, identificadores e filtros ficam na sessão.
+  let rotaPendente;
+  function lerRota(params){
+    const view=params.get('analise'),janela=params.get('janela'),mes=params.get('ref');
+    const dia=k=>{
+      const d=params.get(k);
+      return /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(d)&&d<=M.end(d)?d:null;
+    };
+    rotaPendente={
+      view:Object.hasOwn(views,view)?view:'geral',
+      base:params.get('base')==='competencia'?'competencia':'caixa',
+      janela:['tri','ano','12','livre'].includes(janela)?janela:'mes',
+      mes:/^\d{4}-(0[1-9]|1[0-2])$/.test(mes)?mes:null,
+      comparar:params.get('contra')==='ano'?'ano':'anterior',de:dia('de'),ate:dia('ate')
+    };
+  }
+  function escreverRota(params){
+    const r=rotaPendente||s;
+    params.delete('mes');params.delete('comparar');
+    if(!r)return;
+    params.set('analise',r.view);params.set('base',r.base);
+    if(r.janela!=='mes')params.set('janela',r.janela);
+    if(r.janela==='livre'&&r.de&&r.ate){params.set('de',r.de);params.set('ate',r.ate);}
+    else if(r.mes)params.set('ref',r.mes);
+    if(r.comparar==='ano')params.set('contra','ano');
+  }
+  function aplicarRota(){
+    if(!rotaPendente)return;
+    const r=rotaPendente;rotaPendente=null;
+    if(!r.mes||r.mes<month(D.inicio)||r.mes>month(D.data))r.mes=month(D.data);
+    if(r.janela!=='livre'||!r.de||!r.ate||r.de<D.inicio||r.ate>D.data||r.de>r.ate){
+      if(r.janela==='livre')r.janela='mes';
+      r.de=r.mes+'-01';r.ate=M.end(r.de)<D.data?M.end(r.de):D.data;
+    }
+    if(s.view!==r.view)Object.assign(s,{query:'',filtros:{},ordem:'',curva:'valor',ocultar:false,pags:20},criterios(custom[r.view]||padrao()));
+    Object.assign(s,r);opened.clear();
+  }
   let sessao,vence=0,renovacao;
   function credencial(){
     try{return AUTH.cracha()||'';}catch{return '';}
@@ -38,10 +75,12 @@ var SilkAnalises=(()=>{
     const aviso=!conhecido?'Atualização não confirmada':d.data<corte||agora-t>26*3600000?'Dados desatualizados':'';
     return {hora,aviso};
   }
+  const padrao=()=>({cols:[],cards:[],swap:false,abcA:80,abcB:95,dias:90,limite:0});
+  const criterios=({abcA,abcB,dias,limite})=>({abcA,abcB,dias,limite});
   function reset(){
     s={view:'geral',janela:'mes',mes:month(D.data),de:month(D.data)+'-01',ate:D.data,
-      comparar:'anterior',base:'caixa',query:'',curva:'valor',abcA:80,abcB:95,ordem:'',filtros:{},
-      por:'pessoa',categoria:'conta',dias:90,limite:0,pags:20,ocultar:false,modo:'Direção',revisados:[]};
+      comparar:'anterior',base:'caixa',query:'',curva:'valor',...criterios(padrao()),ordem:'',filtros:{},
+      por:'pessoa',categoria:'conta',pags:20,ocultar:false,modo:'Direção',revisados:[]};
     opened.clear();custom={};
   }
   function descartarDados(){
@@ -90,7 +129,8 @@ var SilkAnalises=(()=>{
     el.hidden=!sub;
     b.setAttribute('aria-expanded',String(sub));
     b.setAttribute('aria-current',v==='inteligencia'&&!sub?'page':'false');
-    el.innerHTML=Object.keys(views).map(k=>`<button type="button" data-secao="${k}" aria-current="${sub&&v==='inteligencia'&&k===(s?.view||'geral')?'page':'false'}">${views[k][0]}</button>`).join('');
+    const icons={geral:'inicio',clientes:'pessoas',produtos:'orcamento',despesas:'pagar',pessoas:'lancamentos',receitas:'receber',equipe:'alvo'};
+    el.innerHTML=Object.keys(views).map(k=>`<button type="button" data-secao="${k}" aria-current="${sub&&v==='inteligencia'&&k===(s?.view||'geral')?'page':'false'}">${Gerencia.ic(icons[k])}${views[k][0]}</button>`).join('');
     el.onclick=e=>{if(mudou()||expirou())return revalidar();const k=e.target.closest('[data-secao]')?.dataset.secao;if(k&&D)switchView(k);};
     const ret=document.getElementById('iaRetorno');
     if(v==='inteligencia')ret?.remove();
@@ -99,7 +139,7 @@ var SilkAnalises=(()=>{
       a.onclick=()=>{state.view='inteligencia';sub=true;render();};document.querySelector('.topbar').append(a);
     }
   }
-  function pagina(){return '<div id="iaRoot" class="ia" aria-busy="true"><p role="status">Conferindo as fontes da Direção…</p></div>';}
+  function pagina(){return '<div id="iaRoot" class="ia" tabindex="-1" aria-busy="true"><p role="status">Conferindo as fontes da Direção…</p></div>';}
   async function montar(force=false){
     if(!root())return;
     if(mudou())limpar();
@@ -130,17 +170,26 @@ var SilkAnalises=(()=>{
       if(!root())return;
       if(!D){root().setAttribute('aria-busy','false');root().innerHTML=`<p>${E(error)}</p><button type="button">Consultar novamente</button>`;root().querySelector('button').onclick=()=>montar(true);return;}
     }
-    draw();
+    aplicarRota();draw();
     if(previous){const y=previous.y;previous=null;requestAnimationFrame(()=>window.scrollTo(0,y));}
   }
   function go(v){
-    previous={y:scrollY};const l=br(month(p.ate));
-    if(state.records.some(x=>x.label===l)){state.periodo=l;state.anoTodo=false;}
-    dreUI.base=s.base;Gerencia.go(v,v==='lancamentos'?p:{});
+    const l=br(month(p.ate)),ano=p.ate.slice(0,4);
+    if(!state.records.some(x=>x.label===l))
+      return modal('Período indisponível',()=>note('A DRE ainda não tem dados de '+l+'. Selecione outro período nas análises.'));
+    const fim=p.ate===D.data||p.ate===M.end(p.ate);
+    const anual=v==='dre'&&s.base==='caixa'&&s.janela==='ano'&&fim&&p.de===ano+'-01-01'&&l===fimDoAno(ano);
+    const abrir=()=>{
+      close();previous={y:scrollY};state.periodo=l;ligarAno(anual);
+      dreUI.base=s.base;Gerencia.go(v,v==='lancamentos'?p:{});
+    };
+    if(anual||v==='lancamentos'||(fim&&p.de===month(p.ate)+'-01'))return abrir();
+    modal('Escolher período da DRE',()=>note('Sua análise cobre '+label(p)+'. Esta tela abre por mês. Ao voltar, você recupera o intervalo original.')+
+      btn('Abrir '+l,abrir,'sel')+btn('Continuar na análise',close));
   }
   function switchView(k,filters={}){
     if(!views[k])return;
-    s={...s,view:k,query:'',filtros:filters,ordem:'',pags:20,curva:'valor'};
+    s={...s,view:k,query:'',filtros:filters,ordem:'',pags:20,curva:'valor',ocultar:false,...criterios(custom[k]||padrao())};
     opened.clear();sub=true;close();draw();
     if(document.getElementById('menuToggle')?.getAttribute('aria-expanded')==='true')document.getElementById('menuToggle').click();
     window.scrollTo(0,0);
@@ -243,19 +292,28 @@ var SilkAnalises=(()=>{
   }
   function metric(c){
     const {name,value,old,hint,color,type,jump,bad}=c;
-    const valid=num(old)&&num(value),pctType=type==='pct';
+    const valid=periodoValido(q)&&num(old)&&num(value),pctType=type==='pct';
     const text=pctType?pct(value):type==='n'?fmt(value):money(value);
     const change=valid?(pctType?sign(value-old)+fmt((value-old)*100,1)+' p.p.':
       sign(value-old)+(type==='n'?fmt(value-old):size(diff(value,old)))+(old>0?' · '+sign(value-old)+pct(delta(value,old)):' · sem base %')):'';
     const ic=Gerencia.ic;
-    return `<${jump?'button type="button" data-ia="'+bind(jump)+'"':'div'} class="iaCard cr${color}"><span class="iaMetric"><i>${ic(['caixa','valor','alvo','pessoas','pendencia','diario'][color])}</i>${E(name)}</span><strong title="${E(text)}">${E(text)}</strong><small class="${valid&&value!==old?((value>old)!==bad?'iaGood':'iaBad'):''}">${E(change||hint||'Sem base comparável')}</small>${change&&hint?`<small>${E(hint)}</small>`:''}</${jump?'button':'div'}>`;
+    return `<${jump?'button type="button" data-ia="'+bind(jump)+'"':'div'} class="iaCard cr${color}"><span class="iaMetric"><i>${ic(['caixa','valor','alvo','pessoas','pendencia','diario'][color])}</i>${E(name)}</span><strong title="${E(text)}">${E(text)}</strong><small class="${valid&&value!==old&&bad!==null?((value>old)!==bad?'iaGood':'iaBad'):''}">${E(change||hint||'Sem base comparável')}</small>${change&&hint?`<small>${E(hint)}</small>`:''}</${jump?'button':'div'}>`;
   }
   function alert(title,desc,action,fn,n=0,impact=Infinity){
-    if(alerts.length<3&&!s.revisados.includes(s.view+p.de+p.ate+title+desc)&&Math.abs(impact)>=s.limite)
-      alerts.push({title,desc,action,fn,n});
+    const key=JSON.stringify([s.view,p.de,p.ate,s.base,title,desc]);
+    if(!s.revisados.includes(key)&&Math.abs(impact)>=s.limite)
+      alerts.push({key,title,desc,action,fn,n});
+  }
+  function pular(id){
+    const el=document.getElementById(id);
+    el?.focus({preventScroll:true});el?.scrollIntoView({block:'start'});
   }
   function attention(){
-    return `<aside class="iaPanel"><h3>O que merece atenção</h3>${alerts.map(a=>`<div class="iaAlert cr${a.n}"><b>${E(a.title)}</b>${note(a.desc)}<div>${btn(a.action,a.fn,'iaLink')}${btn('Revisado',()=>{s.revisados.push(s.view+p.de+p.ate+a.title+a.desc);draw();},'iaRead')}</div></div>`).join('')||note('Sem alertas para o limite selecionado.')}${s.revisados.length?btn('Reexibir revisados',()=>update({revisados:[]}),'iaLink'):''}</aside>`;
+    const lista=alerts.map(a=>`<div class="iaAlert cr${a.n}"><b>${E(a.title)}</b>${note(a.desc)}<div>${btn(a.action,a.fn,'iaLink')}${btn('Revisado',()=>{s.revisados.push(a.key);draw();},'iaRead',`aria-label="Marcar como revisado · ${E(a.title)}"`)}</div></div>`);
+    return `<aside class="iaReview" aria-label="Pontos de atenção"><div class="iaFlex"><h3>O que merece atenção ${pill(fmt(lista.length))}</h3>
+      <div>${s.revisados.length?btn('Reexibir revisados',()=>update({revisados:[]}),'iaLink'):''}${btn('Ver tabela ↓',()=>pular('iaList'),'iaLink')}</div></div>
+      <div class="iaPrioridades">${lista.slice(0,3).join('')||note('Sem alertas para o limite selecionado.')}</div>
+      ${lista.length>3?disclosure('Ver mais pontos de atenção ('+(lista.length-3)+')','<div class="iaPrioridades">'+lista.slice(3).join('')+'</div>'):''}</aside>`;
   }
   const colors=['#3657ce','#0b9d81','#f1ad42','#9162cb','#e06264','#7baada'];
   function graph(title,subtitle,labels,data,kind='cols',format=money){graphs.push({title,subtitle,labels,data,kind,format});}
@@ -375,7 +433,7 @@ var SilkAnalises=(()=>{
       const x=porIds(arr),b=porIds(arr,q),u=arr[0];
       return {nome,pago:x.pago,anterior:b.pago,pend:x.pendente,custo:x.custo,ultimo:x.ultimo,
         os:participacoes(arr).length,n:arr.length,efetivos:group(x.diretos,z=>z.pessoaId).size,extras:known(x.diretos.filter(z=>/hora.*extra/.test(norm(z.descricao))),z=>z.valor),
-        arr,info:setores?arr.map(z=>z.nome).join(' '):[u.matricula,u.setor,u.cargo].join(' '),setor:u.setor,situacao:u.situacao};
+        arr,info:setores?arr.map(z=>[z.nome,z.matricula].join(' ')).join(' '):[u.matricula,u.setor,u.cargo].join(' '),setor:u.setor,situacao:u.situacao};
     };
     const sec=[...group(ps,u=>u.setor||'Sem setor')].map(([n,v])=>conjunto(v,n));
     const lista=ps.map(x=>conjunto([x],x.nome)).sort((a,b)=>(b.pago??-1)-(a.pago??-1));
@@ -383,14 +441,14 @@ var SilkAnalises=(()=>{
     const check=()=>modal('Pagamentos a conferir',()=>note('Sem atribuição automática. Podem incluir encargos, lotes e valores sem identidade confirmada. Não somar ao pago individual.')+table(['Data','Origem','Documento','Motivo','Valor'],abertos.map(x=>[dat(x.data),E(x.empresa),E(x.documento),E(x.motivo),money(x.valor)])));
     const detalhePend=()=>modal('Pendências por vencimento',()=>table(['Pessoa','Data','Rubrica','Saldo'],r.linhas.filter(x=>x.tipo==='pendente').map(x=>[btn(ps.find(u=>u.id===x.pessoaId)?.nome,()=>detalhePessoa(ps.find(u=>u.id===x.pessoaId)),'iaLink'),dat(x.data),E(x.descricao),money(x.valor)])));
     const n=group(r.diretos,x=>x.pessoaId).size;
-    card('Pago às pessoas',r.pago,periodoValido(q)?a.pago:null,n+' pessoas · '+r.diretos.length+' baixas',1);
-    card('Folha paga',r.pago==null?null:r.folha,a.pago==null?null:a.folha,'Pela data da baixa',0);
-    card('Outros repasses',r.pago==null?null:r.outros,a.pago==null?null:a.outros,'Direto à pessoa',3);
+    card('Pago às pessoas',r.pago,periodoValido(q)?a.pago:null,n+' pessoas · '+r.diretos.length+' baixas',1,'money',null,null);
+    card('Folha paga',r.pago==null?null:r.folha,a.pago==null?null:a.folha,'Pela data da baixa',0,'money',null,null);
+    card('Outros repasses',r.pago==null?null:r.outros,a.pago==null?null:a.outros,'Direto à pessoa',3,'money',null,null);
     card('Pendente',r.pendente,null,r.nPend?r.nPend+' títulos · inclui a vencer':'Sem pendência vinculada',4,'money',detalhePend,true);
     card('Custo identificado',r.custo,null,'Parcial · competência',2);
     graph('Pagamentos por mês','Últimos seis meses · folha e demais repasses diretos',['Folha','Outros repasses'],seriesData(pe=>{const t=porIds(ps,pe);return t.pago!=null?[t.folha,t.outros]:[];}),'stack');
     graph('Quanto cada setor recebeu?','Cadastro atual do RH · abra um setor para ver a equipe',['Pago'],top(sec,'pago').map(x=>({nome:x.nome,dados:[x.pago],cor:1,fn:()=>abrir(x)})),'rank',size);
-    if(r.nPend)alert('Há '+r.nPend+' títulos pendentes',money(r.pendente)+' com vencimento no mês. Confira a data antes de considerar atraso.','Ver pendências',detalhePend,4,r.pendente);
+    if(r.nPend)alert('Há '+r.nPend+' títulos pendentes',money(r.pendente)+' no período. Confira a data antes de considerar atraso.','Ver pendências',detalhePend,4,r.pendente);
     if(abertos.length)alert(abertos.length+' registros a conferir','Total da operação sem atribuição individual suficiente ou com divergência.','Conferir documentos',check,2);
     alert('Custo parcial por competência','Rubricas com vínculo confirmado. Encargos sem identificação individual e provisões ficam separados.','Abrir rubricas',()=>modal('Rubricas identificadas',()=>mini(breakdown(r.custos,'rubrica'))),3);
     const por=btn('Por funcionário',()=>update({por:'pessoa'}),!setores?'sel':'')+btn('Por setor',()=>update({por:'setor'}),setores?'sel':'');
@@ -400,7 +458,7 @@ var SilkAnalises=(()=>{
     const mesRH=series(6).map(m=>{const x=porIds(ps,m),d=dre(m);return [br(month(m.ate)),money(x.custo),money(d.receitaLiquida),pct(ratio(x.custo,d.receitaLiquida))];});
     const detalhar=(setores?analisarEquipe(ps,sec,r):'')+conferirRH()+producao(ps)+disclosure('Composição por competência e participação na receita',
       mini(breakdown(r.custos,'rubrica'))+table(['Mês','Custo parcial','Receita líquida','Participação'],mesRH)+note('O histórico de lotação e a autoria operacional individual não estão comprovados. Não rateamos entregas coletivas, nem vinculamos nomes de vendedores ao RH.'));
-    tab('Extrato da equipe',head,resultado,abrir,'Busque por nome ou matrícula. Clique na pessoa para ver as datas e os documentos. Traço indica ausência de confirmação.',`<div class="iaTools">${por}</div>`+detalhar);
+    tab('Extrato da equipe',head,resultado,abrir,'Busque por nome ou matrícula. O traço indica ausência de confirmação. O filtro mantém pagamentos, estornos, pendências, custos, OS e pagamentos do período comparado.',`<div class="iaTools">${por}</div>`+detalhar);
   }
 
 
@@ -424,10 +482,10 @@ var SilkAnalises=(()=>{
   const metodo='Contribuição comercial estimada pela venda líquida de desconto menos o custo da OS, excluindo o fixo rateado. Comissão e tributos já integram o custo. Margem sobre vendas cobertas. Sem rateio de custo entre produtos de uma mesma ordem.';
   function listaTitulos(c){
     return facts([['Saldo em aberto',money(c.saldo)],['Vencido',money(c.vencido)],['Vence hoje',money(c.hoje)],['A vencer',money(c.futuro)],['Recebido no recorte',money(c.recebido)],['Pago em dia',money(c.emDia)],['Pago em atraso',money(c.tardio)],['Prazo concedido',fmt(c.concedido,1)+' dias'],['Prazo efetivo',fmt(c.efetivo,1)+' dias'],['Atraso ponderado',fmt(c.atrasoMedio,1)+' dias']])+
-      note('Pontualidade sobre '+money(c.exigido)+' exigíveis no período. Em valor '+pct(c.pontual)+' e em parcelas '+pct(c.pontualN)+'. Saldos históricos parciais quando falta a composição.')+
+      note('Pontualidade sobre '+money(c.exigido)+' exigíveis no período, descontados os abatimentos comprovados até o vencimento. Em valor '+pct(c.pontual)+' e em parcelas '+pct(c.pontualN)+'. Saldos históricos parciais quando falta a composição.')+
       table(['Título / parcela','Vencimento','Principal','Saldo','Situação','OS','Baixas'],[...c.titulos].sort((a,b)=>(b.saldo||0)-(a.saldo||0)).map(t=>[
         disclosure(String(t.id)+' / '+(t.parcela??'—'),note([t.empresa,t.cliente,t.vinculo].join(' · '))+
-          facts([['Emissão',dat(t.emissao)],['Nota no título',t.nota||'Sem referência'],['Juros',money(t.juros)],['Multa',money(t.multa)],['Desconto financeiro',money(t.desconto)]])),
+          facts([['Emissão',dat(t.emissao)],['Nota no título',t.nota||'Sem referência'],['Juros',money(t.juros)],['Multa',money(t.multa)],['Desconto financeiro',money(t.desconto)],['Exigível no vencimento',money(t.exigivel?t.valorExigivel:null)]])),
         dat(t.vencimento),money(t.valor),money(t.saldo),pill(t.situacao+(t.faixa?' · '+t.atraso+' d':''),t.faixa?'iaBad':''),safe(t.pedido||t.pedidos?.join(', ')),
         t.pg.length?disclosure(fmt(t.pg.length)+' baixas',t.pg.map(b=>note(`${dat(b.data)} · ${money(b.valor)} · ${b.id}`)).join('')):'—']));
   }
@@ -623,7 +681,7 @@ var SilkAnalises=(()=>{
     return DREAnalise.soma(M.months(pe).map(m=>D.meses[m]?.fiscal?.valor));
   }
 
-  function conferirCaixa(c){
+  function conferirCaixa(c,soAviso=false){
     const eventos=state.records.flatMap(r=>r.eventos||[]).filter(x=>x.natureza==='entrada'&&between(x.data,p));
     const meses=new Set(eventos.map(x=>month(x.data)));
     if(!meses.size)return note('Sem eventos individuais da DRE para conferir este intervalo.');
@@ -634,10 +692,11 @@ var SilkAnalises=(()=>{
       const ref=m.get(k(b.t.id,b.id));
       return !ref||ref.data!==b.data||Math.round(ref.valor*100)!==Math.round(b.valor*100);
     });
-    const soma=sum(fora,b=>b.valor),comum=sum(disponiveis.filter(x=>!fora.includes(x)),b=>b.valor);
+    const semPar=new Set(fora),soma=sum(fora,b=>b.valor),comum=sum(disponiveis.filter(x=>!semPar.has(x)),b=>b.valor);
     const ficha=()=>modal('Baixas a conferir com a DRE',()=>note('O coletor de caixa da DRE busca títulos pagos. O financeiro também registra baixas parciais em títulos que continuam em aberto. Confira o mesmo título e o ID de cada baixa antes de ajustar a classificação.')+
       table(['Título','Baixa','Data','Cliente','Recebido','Saldo atual','Estado no ERP'],fora.map(b=>[btn(b.t.id,()=>mostrarTitulos(carteira([b.t],p),b.t.cliente),'iaLink'),safe(b.id),dat(b.data),safe(b.t.cliente),money(b.valor),money(b.t.saldo),safe(b.t.status)])));
-    if(fora.length)alert(fmt(fora.length)+' baixas a conferir',money(soma)+' do financeiro sem correspondência integral nos eventos da DRE.','Conferir baixas',ficha,2,soma);
+    if(fora.length)alert(fmt(fora.length)+(fora.length===1?' baixa a conferir':' baixas a conferir'),money(soma)+' do financeiro sem correspondência integral nos eventos da DRE.','Conferir baixas',ficha,2,soma);
+    if(soAviso)return;
     return disclosure('Recebimentos e carga da DRE · '+money(soma)+' a conferir',
       facts([['Baixas na consulta',money(c.recebido)],['Correspondência confirmada',money(comum)],['A conferir',money(soma)],['Sem eventos do mês',money(diff(c.recebido,round(soma+comum)))]])+
       note('Vínculo por título, baixa, valor e data. Só os meses com eventos individuais entram na conferência. Nenhuma diferença altera o resultado automaticamente.')+(fora.length?btn('Conferir baixas',ficha):''),false);
@@ -748,10 +807,10 @@ var SilkAnalises=(()=>{
     const raw=comp?'vendas':'receitaLiquida',mc=comp?'saldoParcial':'margemContribuicao';
     const rec=comp?'Faturamento fiscal':'Receita líquida',margem=comp?'Saldo parcial':'Contribuição';
     card(rec,d[raw],b[raw],comp?'Notas fiscais':'DRE de caixa',0,'money',()=>switchView('receitas'));
-    card(margem,d[mc],b[mc],pct(ratio(d[mc],d[raw]))+' da receita',1,'money',()=>go('dre'));
+    card(margem,d[mc],b[mc],num(ratio(d[mc],d[raw]))?pct(ratio(d[mc],d[raw]))+' da receita':'Sem base mensal equivalente',1,'money',()=>go('dre'));
     card('Saldo vencido',c.vencido,null,pct(c.risco)+' da carteira em aberto',4,'money',()=>switchView('clientes'));
-    card('Sem pessoal',g.gastos,periodoValido(q)&&comparavel(q)&&old.linhas.length?old.gastos:null,comp?'Por competência':'Despesas por baixa',2,'money',()=>switchView('despesas'),true);
-    card('Pago às pessoas',rh.pago,porIds(D.rh.pessoas,q).pago,rh.diretos.length+' baixas vinculadas',3,'money',()=>switchView('pessoas'),true);
+    card('Sem pessoal',g.linhas.length?g.gastos:null,periodoValido(q)&&comparavel(q)&&old.linhas.length?old.gastos:null,comp?'Por competência':'Despesas por baixa',2,'money',()=>switchView('despesas'),true);
+    card('Pago às pessoas',rh.pago,porIds(D.rh.pessoas,q).pago,rh.diretos.length+' baixas vinculadas',3,'money',()=>switchView('pessoas'),null);
     graph('Como evoluiu o resultado?',(comp?'Competência fiscal · prévia':'Caixa gerencial')+' · seis meses até '+br(month(p.ate)),[rec,margem],seriesData(z=>{const d=dre(z);return [d[raw],d[mc]];}),'line');
     const compDRE=comp?[['vendas','Fiscal',1],['gastos','Gastos',-1]]:[['vendas','Receita bruta',1],['deducoes','Deduções',-1],['variaveis','Custos variáveis',-1],['fixas','Despesas fixas',-1],['receitasFinanceiras','Receita financeira',1],['despesasFinanceiras','Despesa financeira',-1]];
     const ponte=compDRE.map(([k,nome,sinal])=>({nome,valor:d[k],anterior:b[k],efeito:num(diff(d[k],b[k]))?sinal*diff(d[k],b[k]):null,abrir:()=>go('dre')}));
@@ -765,8 +824,9 @@ var SilkAnalises=(()=>{
     const rows=ponte.concat([{nome:comp?'Saldo parcial':'Resultado',valor:d[resultado],anterior:b[resultado],efeito,abrir:()=>go('dre')},
       {nome:'Vendas aprovadas',valor:vendas.valor,anterior:ant.valor,efeito:diff(vendas.valor,ant.valor),abrir:()=>switchView('receitas')}]);
     if(c.vencido)alert('Cobrança a revisar',money(c.vencido)+' em '+fmt(c.vencidos.length)+' títulos vencidos.','Abrir vencidos',()=>switchView('clientes',{situacao:'Vencido'}),4,c.vencido);
+    if(!comp)conferirCaixa(c,true);
     const desp=compararGastos(g.sem,old.sem,'rotuloConta').sort((x,y)=>y.mudou-x.mudou)[0];
-    if(desp?.mudou>0)alert(desp.nome,'Aumento de '+money(desp.mudou)+' frente ao período anterior.','Conferir despesas',()=>switchView('despesas',{contaERP:id(desp.arr[0]?.contaERP)}),2,desp.mudou);
+    if(desp?.mudou>0&&desp.arr.length)alert(desp.nome,'Aumento de '+money(desp.mudou)+' frente ao período anterior.','Conferir despesas',()=>switchView('despesas',{contaERP:id(desp.arr[0]?.contaERP)}),2,desp.mudou);
     if(rh.nPend)alert('Pendências da equipe',money(rh.pendente)+' em '+rh.nPend+' registros ainda em aberto.','Ver funcionários',()=>switchView('pessoas'),3,rh.pendente);
     tab('Resultado e composição',[['nome','Rubrica','t'],['valor','Atual'],['anterior','Anterior'],['efeito','Efeito em R$']],rows,x=>x.abrir(),
       'A DRE mensal só permite comparar meses completos. A linha de vendas aprovadas é independente do resultado. O traço indica falta de base equivalente.',
@@ -794,25 +854,45 @@ var SilkAnalises=(()=>{
         btn('Reler posição disponível',()=>{close();montar(true);});
     });
   }
-  const pref=()=>custom[s.view]??={cols:[],cards:[],swap:false};
+  const pref=()=>custom[s.view]??=padrao();
   function config(){
     modal('Personalizar análise',()=>{
-      const cf=pref();
+      const cf=structuredClone(pref());
+      const aplicar=(salvar=false)=>{
+        const erro=document.getElementById('iaConfigErro');
+        if(!Number.isInteger(cf.abcA)||!Number.isInteger(cf.abcB)||cf.abcA<1||cf.abcB>99||cf.abcA>=cf.abcB){
+          erro.textContent='Use percentuais inteiros de 1 a 99. O limite de B deve ser maior que o de A.';return;
+        }
+        if(!Number.isInteger(cf.dias)||cf.dias<1||!num(cf.limite)||cf.limite<0){
+          erro.textContent='Informe dias inteiros acima de zero e um impacto mínimo igual ou maior que zero.';return;
+        }
+        custom[s.view]=cf;Object.assign(s,criterios(cf));
+        if(cf.cols.includes(s.ordem))s.ordem='';
+        if(salvar)presets[s.view]={estado:structuredClone(s),preferencias:structuredClone(cf)};
+        close();draw();
+      };
+      const restaurar=()=>{
+        delete custom[s.view];Object.assign(s,criterios(padrao()));close();draw();
+      };
       const choose=(opts,group)=>opts.map(([k,t])=>`<label class="iaCheck"><input type="checkbox" data-change="${bind((v,el)=>{cf[group]=el.checked?cf[group].filter(x=>x!==k):[...cf[group],k];})}" ${cf[group].includes(k)?'':'checked'}>${E(t)}</label>`).join('');
-      return note('As preferências e os filtros salvos valem para esta sessão privada.')+'<h3>Indicadores</h3><div class="iaTools">'+choose(cards.map(c=>[c.name,c.name]),'cards')+'</div><h3>Colunas da tabela</h3><div class="iaTools">'+choose(report.cols.slice(1),'cols')+'</div>'+
-        `<div class="iaTools">${input('Classe A até (%)','number',s.abcA,v=>s.abcA=Math.max(1,Math.min(s.abcB-1,+v)))}${input('Classe B até (%)','number',s.abcB,v=>s.abcB=Math.max(s.abcA+1,Math.min(99,+v)))}${input('Reativação (dias)','number',s.dias,v=>s.dias=Math.max(1,+v))}${input('Impacto mínimo (R$)','number',s.limite,v=>s.limite=Math.max(0,+v))}</div>`+
-        `<div class="iaTools">${select('Gráfico em destaque',graphs.map((x,i)=>[i,x.title]),cf.swap?1:0,v=>cf.swap=v==='1')}${btn('Aplicar',()=>{close();draw();},'sel')}${btn('Salvar recorte',()=>{presets[s.view]=structuredClone(s);close();draw();})}${btn('Restaurar padrão',()=>{const view=s.view;reset();switchView(view);})}</div>`;
+      return note('As preferências valem para esta análise durante a sessão. Restaurar padrão preserva o período e os filtros.')+'<h3>Indicadores</h3><div class="iaTools">'+choose(cards.map(c=>[c.name,c.name]),'cards')+'</div><h3>Colunas da tabela</h3><div class="iaTools">'+choose(report.cols.slice(1),'cols')+'</div>'+
+        `<div class="iaTools">${input('Classe A até (%)','number',cf.abcA,v=>cf.abcA=+v)}${input('Classe B até (%)','number',cf.abcB,v=>cf.abcB=+v)}${input('Reativação (dias)','number',cf.dias,v=>cf.dias=+v)}${input('Impacto mínimo (R$)','number',cf.limite,v=>cf.limite=+v)}</div>`+
+        `<div class="iaTools">${select('Gráfico em destaque',graphs.map((x,i)=>[i,x.title]),cf.swap?1:0,v=>cf.swap=v==='1')}${btn('Aplicar',()=>aplicar(),'sel')}${btn('Salvar recorte',()=>aplicar(true))}${btn('Restaurar padrão',restaurar)}</div><div id="iaConfigErro" class="iaBad" role="alert"></div>`;
     });
   }
   const visibleCols=()=>report.cols.filter((x,i)=>!i||!pref().cols.includes(x[0]));
-  function renderList(){
-    const {list,detail,title,blurb,extras}=report,cols=visibleCols();
+  function recorteLista(){
     const busca=norm(s.query.trim());
-    rows=list.filter(x=>(!busca||norm([x.nome,x.info,x.relacao,x.setor].join(' ')).includes(busca))&&(!s.ocultar||x.valor!==0||x.vencido||x.pend||x.anterior||x.classe==='Sem base'));
-    if(s.ordem){
+    const recorte=report.list.filter(x=>(!busca||norm([x.nome,x.info,x.relacao,x.setor].join(' ')).includes(busca))&&(!s.ocultar||M.comMovimento(x,s.view)));
+    if(s.ordem&&visibleCols().some(([k])=>k===s.ordem)){
       const k=s.ordem;
-      rows.sort((a,b)=>a[k]==null?1:b[k]==null?-1:typeof a[k]==='number'?b[k]-a[k]:String(a[k]).localeCompare(String(b[k]),'pt-BR'));
+      recorte.sort((a,b)=>a[k]==null?(b[k]==null?0:1):b[k]==null?-1:typeof a[k]==='number'?b[k]-a[k]:String(a[k]).localeCompare(String(b[k]),'pt-BR'));
     }
+    return recorte;
+  }
+  function renderList(){
+    const {detail,title,blurb,extras}=report,cols=visibleCols();
+    rows=recorteLista();
     const page=rows.slice(0,s.pags),all=page.length&&page.every(r=>opened.has(r));
     const lista=page.map(r=>{
       const open=opened.has(r);
@@ -821,11 +901,11 @@ var SilkAnalises=(()=>{
         (open?`<div class="iaExtra">${r.relacao?pill(r.relacao):''}${r.info&&s.view==='pessoas'?note(r.info):''}${facts(report.cols.slice(1).map(([key,n,t])=>[n,t==='pct'?pct(r[key]):t==='data'?dat(r[key]):t==='n'?fmt(r[key]):t?r[key]??'—':money(r[key])]))}${btn('Ver documentos →',()=>detail(r),'iaLink')}</div>`:''),
         ...cols.slice(1).map(([k,n,t])=>cell(r[k],t))];
     });
-    return `<div class="iaFlex"><h3>${E(title)}</h3>${pill(fmt(rows.length)+' linhas')}</div>${extras||''}<div class="iaTools">
+    return `<div class="iaFlex"><h3>${E(title)} ${pill(fmt(rows.length)+(rows.length===1?' linha':' linhas'))}</h3>${btn('Voltar aos filtros ↑',()=>pular('iaRoot'),'iaLink')}</div>${extras||''}<div class="iaTools">
       <input id="iaSearch" aria-label="Buscar na tabela" type="search" value="${E(s.query)}" placeholder="${s.view==='pessoas'?'Nome ou matrícula':'Buscar na tabela'}">
       ${select('Ordenar',[['','Padrão'],...cols.map(([k,n])=>[k,n])],s.ordem,v=>{s.ordem=v;refreshList();})}
       ${btn(all?'Recolher':'Expandir tudo',()=>{opened=all?new Set():new Set(rows);refreshList();})}
-      ${btn(s.ocultar?'Mostrar zeradas':'Ocultar zeradas',()=>{s.ocultar=!s.ocultar;refreshList();},s.ocultar?'sel':'')}</div>`+
+      ${btn(s.view==='pessoas'?(s.ocultar?'Mostrar sem movimento':'Ocultar sem movimento'):(s.ocultar?'Mostrar zeradas':'Ocultar zeradas'),()=>{s.ocultar=!s.ocultar;refreshList();},s.ocultar?'sel':'')}</div>`+
       note(blurb)+table(cols.map(x=>x[1]),lista)+(rows.length>s.pags?btn('Mostrar mais',()=>{s.pags+=50;refreshList();},'iaLink'):'');
   }
   function refreshList(){
@@ -838,14 +918,16 @@ var SilkAnalises=(()=>{
     if(active){field.focus({preventScroll:true});field.setSelectionRange(pos,pos);}
   }
   async function exportar(tipo){
-    const cols=visibleCols(),head=cols.map(x=>x[1]),view=s.view;
+    // Capturar antes de carregar as bibliotecas, inclusive durante a espera da busca.
+    const cols=visibleCols(),head=cols.map(x=>x[1]),view=s.view,recorte=recorteLista();
     const meta=[['Impresilk + Universo',views[view][0]],['Período',label(p)],['Comparação',label(q)],['Base',s.base],['Posição',dat(D.data)],['Extraído em',new Date().toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})],['Filtros',Object.values(s.filtros).join(' · ')||'Consolidado'],['Busca na lista',s.query||'Todas as linhas'],['Cobertura',report.blurb]];
     const ks=cards.filter(x=>!pref().cards.includes(x.name));
     const file='Impresilk-Universo-'+view+'-'+p.ate;
-    const data=rows.map(r=>cols.map(([k,n,t])=>t==='data'&&r[k]?new Date(r[k]+'T12:00:00'):r[k]??null));
+    meta.push(['Linhas exportadas',recorte.length],[view==='pessoas'?'Ocultar sem movimento':'Ocultar zeradas',s.ocultar?'Sim':'Não'],['Escopo','Busca e ocultação afetam só a tabela. Indicadores seguem os filtros.']);
     const captura=epoch;
     try{
       if(tipo==='Excel'){
+        const data=recorte.map(r=>cols.map(([k,n,t])=>t==='data'&&r[k]?new Date(r[k]+'T12:00:00'):r[k]??null));
         await garantirXLSX();if(captura!==epoch||mudou()||expirou())return;
         const wb=XLSX.utils.book_new();
         const ws=XLSX.utils.aoa_to_sheet([head,...data],{cellDates:true});
@@ -859,7 +941,7 @@ var SilkAnalises=(()=>{
         const doc=new PDF({orientation:'landscape',format:'a3'});
         doc.text('Impresilk + Universo   /   '+views[view][0],14,15);
         doc.autoTable({body:[...meta.slice(1),...ks.map(k=>[k.name,cell(k.value,k.type==='money'?null:k.type).replace(/\u00a0/g,' '),k.hint])],startY:20,styles:{fontSize:9}});
-        doc.autoTable({head:[head],body:rows.map(r=>cols.map(([k,n,t])=>t==='data'?dat(r[k]):t==='pct'?pct(r[k]):t?String(r[k]??'—'):money(r[k]))),startY:doc.lastAutoTable.finalY+6,styles:{fontSize:8,cellPadding:2},headStyles:{fillColor:[34,67,148]}});
+        doc.autoTable({head:[head],body:recorte.map(r=>cols.map(([k,n,t])=>t==='data'?dat(r[k]):t==='pct'?pct(r[k]):t?String(r[k]??'—'):money(r[k]))),startY:doc.lastAutoTable.finalY+6,styles:{fontSize:8,cellPadding:2},headStyles:{fillColor:[34,67,148]}});
         doc.save(file+'.pdf');
       }
     }catch{modal('Exportação indisponível',()=>note('Não foi possível montar o arquivo nesta sessão. Verifique o acesso e tente novamente.'));}
@@ -869,6 +951,7 @@ var SilkAnalises=(()=>{
     clearTimeout(timer);actions=[];cards=[];graphs=[];alerts=[];report=null;
     [p,q]=M.dates(s,D.data);
     const el=root(),v=s.view;
+    if(typeof gravarRota==='function'&&state.view==='inteligencia')gravarRota();
     menu('inteligencia');
     document.getElementById('pageTitle').textContent=views[v][0];document.getElementById('pageDesc').textContent=views[v][1];
     document.title=views[v][0]+' · Análises Impresilk';
@@ -881,21 +964,21 @@ var SilkAnalises=(()=>{
       (['geral','pessoas','despesas','receitas'].includes(v)?select('Base DRE',[['caixa','Caixa'],['competencia','Competência']],s.base,x=>opc('base',x)):'')+
       select('Visão',['Direção','Financeiro','Comercial'],s.modo,x=>{s.modo=x;switchView(x==='Direção'?'geral':x==='Financeiro'?'despesas':'equipe');})+
       btn('Personalizar',config)+btn('Excel',()=>exportar('Excel'))+btn('PDF',()=>exportar('PDF'))+
-      (presets[v]?btn('Recorte salvo',()=>{s=structuredClone(presets[v]);draw();}):'');
+      (presets[v]?btn('Recorte salvo',()=>{const saved=structuredClone(presets[v]);custom[v]=saved.preferencias;s={...saved.estado,revisados:s.revisados};opened.clear();draw();}):'');
     ({geral,clientes:comercial,produtos:comercial,equipe:comercial,pessoas:equipeRH,receitas,despesas})[v]();
     const cf=pref(),gs=cf.swap?[...graphs].reverse():graphs;
     const status=label(p)+(p.ate!==M.end(p.ate)?' · parcial':'')+'   /   '+(periodoValido(q)?'Comparação com '+label(q):'Sem base equivalente em '+label(q));
     const {hora,aviso}=coleta(D);
-    el.innerHTML=`<div class="iaTools iaControls">${nav}</div>${contextFilters()}<div class="iaFlex iaStatus"><span>${E(status)}</span><span>${aviso?'<b class="iaBad" role="status">'+E(aviso)+' · </b>':''}Coleta · ${E(hora)}</span>${btn('Fontes · '+dat(D.data),fontes,'iaLink')}</div>`+
+    el.innerHTML=`<div class="iaTools iaControls">${nav}</div>${contextFilters()}<div class="iaFlex iaStatus${aviso?' iaStale':''}"><span>${E(status)}</span><span>${aviso?'<b class="iaBad" role="status">'+E(aviso)+' · </b>':''}Coleta · ${E(hora)}</span>${btn('Fontes · '+dat(D.data),fontes,'iaLink')}</div>`+
       (error?note(error):'')+
       (porItem()&&['clientes','equipe','receitas'].includes(v)?note('A carteira inclui somente ordens inteiras do produto ou família selecionada. As parcelas de ordens mistas ficam fora deste recorte.'):'')+
       (s.base==='competencia'&&['geral','despesas','pessoas','receitas'].includes(v)?note('Competência por mês civil até a última carga. Comparações com frações de outros meses ficam indisponíveis. Pagamentos seguem a data da baixa.'):'')+
       (p.ate<D.data&&['geral','clientes','equipe','receitas'].includes(v)?note('Saldos históricos parciais. Títulos sem reconstituição confiável ficam a conferir. As baixas seguem as datas do financeiro.'):'')+(!periodoValido(p)?note('Histórico parcial. A coleta começa em '+dat(D.inicio)+'.'):'')+
       `<div class="iaCards">${cards.filter(c=>!cf.cards.includes(c.name)).map(metric).join('')}</div>
-      <div class="iaGrid">${gs.map(renderGraph).join('')}</div>
-      <div class="iaGrid iaBottom"><section id="iaList" class="iaPanel"></section>${attention()}</div>`;
+      ${attention()}<div class="iaGrid">${gs.map(renderGraph).join('')}</div>
+      <section id="iaList" class="iaPanel" tabindex="-1"></section>`;
     el.setAttribute('aria-busy','false');wire(el,actions);refreshList();
   }
-  return {pagina,limpar,menu,montar};
+  return {pagina,limpar,menu,montar,lerRota,escreverRota};
 
 })();

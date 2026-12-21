@@ -95,10 +95,10 @@ class Rotina:
                 status = int(obj['erp'])
                 falha = 'ERP '+str(status)
                 exigir(status not in (401,403,422), falha)
+                vazias = vazias+1 if status == 404 else 0
                 if status == 429:
                     time.sleep(max(60,int(obj.get('aguardar') or 0)))
                     continue
-                vazias = vazias+1 if status == 404 else 0
                 if vazias == 3 and kwargs.get('page') == 1:
                     return dict(rows=[], pagina=1, ultima=1, total=0)
             except urllib.error.HTTPError as exc:

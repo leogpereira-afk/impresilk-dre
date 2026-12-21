@@ -2,7 +2,7 @@
 //
 // ▶ A cada mudança nos arquivos, SUBA o número do CACHE (v1 → v2 → …). No
 //   evento "activate", limpar somente versões anteriores do DRE.
-const CACHE = 'dre-shell-v166';
+const CACHE = 'dre-shell-v167';
 
 // O MESMO número precisa estar no ?v= dos <link>/<script> do index.html. O
 // Service Worker só manda no que passa por ele; o cache HTTP do navegador é

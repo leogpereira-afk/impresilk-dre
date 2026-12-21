@@ -109,7 +109,30 @@ def unicos(pessoas, campo):
     return {p[campo]: p['id'] for p in pessoas if p.get(campo) and qtd[p[campo]] == 1}
 
 
-def vinculos(pessoas, erp, manual, titulos, sal, corte):
+def conta_e_rubrica(t, e):
+    plano = (t.get('plano_contas') or '').split('-', 1)[0].strip()
+    return plano, (e[6] if e else '') or RUBRICAS.get(plano, 'Outros')
+
+
+def motivo_revisao(t, e, baixas):
+    """A origem só pode confirmar outro título se passar pelas verificações do extrato."""
+    plano, rubrica = conta_e_rubrica(t, e)
+    if rubrica not in ROTULOS or (plano not in RUBRICAS and not (e and rubrica in EXTRAS)):
+        return 'Natureza do repasse a validar'
+    pago = normal(t['status']) == 'PAGO'
+    trans = t.get('pagamentos') or []
+    if ((pago and not trans)
+            or any(not data(b.get('data_pagamento')) or not b.get('id')
+                   or baixas[str(b['id'])] != 1 for b in trans)
+            or (trans and sum(centavos(b['valor']) for b in trans) != centavos(t.get('valor_pagamento')))):
+        return 'Baixa incompleta ou duplicada'
+    if e and pago and (centavos(e[7]) != centavos(t.get('valor_pagamento'))
+                       or e[5] and data(e[5]) != data(t.get('data_pagamento'))):
+        return 'Data ou valor divergente do RH'
+    return None
+
+
+def vinculos(pessoas, erp, manual, titulos, sal, corte, baixas):
     """Conflitos geram revisão. Um nome nunca basta para aprovar um vínculo."""
     hashes = unicos(pessoas, 'chave')
     refs = unicos(pessoas, 'referencia')
@@ -154,7 +177,7 @@ def vinculos(pessoas, erp, manual, titulos, sal, corte):
         # ter validado essa origem e só pode haver um titular em todo o período.
         if (e and e[9] in {'cpf', 'vinculo'} and e[8] == 'PAGO'
                 and data(e[5]) and data(e[5]) <= corte and t['status'] == 'Pago'
-                and centavos(t['valor_pagamento']) == centavos(e[7])):
+                and not motivo_revisao(t, e, baixas)):
             confirmado[c].add(e[1])
         if e:
             declarado[c].add(e[1])
@@ -200,7 +223,8 @@ def extrato(pessoas, eventos, manual, titulos, sal, corte):
             or len({e[0] for e in eventos}) != len(eventos)):
         raise ValueError('Vínculo inconsistente ou evento repetido')
 
-    diretas, validos = vinculos(pessoas, erp, manual, titulos, sal, corte)
+    baixas = Counter(str(b['id']) for t in titulos.values() for b in t['pagamentos'])
+    diretas, validos = vinculos(pessoas, erp, manual, titulos, sal, corte, baixas)
     pagos, custos, fila = [], [], []
     fim_ano = corte[:4] + '-12-31'
 
@@ -210,10 +234,9 @@ def extrato(pessoas, eventos, manual, titulos, sal, corte):
                              valor=valor / 100, documento=str(i),
                              descricao=descricao if descricao in ROTULOS else 'Outros'))
 
-    baixas = Counter(str(b['id']) for t in titulos.values() for b in t['pagamentos'])
     for i, t in titulos.items():
         e = erp.get(i)
-        plano = (t.get('plano_contas') or '').split('-', 1)[0].strip()
+        plano, rubrica = conta_e_rubrica(t, e)
         emp = EMPRESAS[t['empresa'].strip().lower()]
         ch = set(diretas[i])
         c = origem(t)
@@ -222,7 +245,6 @@ def extrato(pessoas, eventos, manual, titulos, sal, corte):
         if not (ch or e or plano in RUBRICAS and t.get('origem_tipo') in ORIGENS
                 or plano in CONTAS_FOLHA):
             continue
-        rubrica = (e[6] if e else '') or RUBRICAS.get(plano, 'Outros')
         ident = next(iter(ch)) if len(ch) == 1 else None
         status = normal(t['status'])
         venc = data(t.get('data_vencimento'))
@@ -234,19 +256,9 @@ def extrato(pessoas, eventos, manual, titulos, sal, corte):
             motivo = 'Vínculos divergentes' if ch else 'Sem identificador confirmado'
             revisar(i, dia, emp, motivo, total, rubrica)
             continue
-        if rubrica not in ROTULOS or (plano not in RUBRICAS and not (e and rubrica in EXTRAS)):
-            revisar(i, dia, emp, 'Natureza do repasse a validar', total, rubrica)
-            continue
-        trans = t.get('pagamentos') or []
-        if ((status == 'PAGO' and not trans)
-                or any(not data(b.get('data_pagamento')) or not b.get('id')
-                       or baixas[str(b['id'])] != 1 for b in trans)
-                or (trans and sum(centavos(b['valor']) for b in trans) != centavos(t.get('valor_pagamento')))):
-            revisar(i, dia, emp, 'Baixa incompleta ou duplicada', total, rubrica)
-            continue
-        if e and status == 'PAGO' and (centavos(e[7]) != total
-                                     or e[5] and data(e[5]) != data(t.get('data_pagamento'))):
-            revisar(i, dia, emp, 'Data ou valor divergente do RH', total, rubrica)
+        motivo = motivo_revisao(t, e, baixas)
+        if motivo:
+            revisar(i, dia, emp, motivo, total, rubrica)
             continue
         if status not in ('PAGO', 'PENDENTE', 'INADIMPLENTE', 'PARCIAL'):
             revisar(i, dia, emp, 'Situação a validar', total, rubrica)
@@ -265,7 +277,7 @@ def extrato(pessoas, eventos, manual, titulos, sal, corte):
                       fonteCompetencia='RH' if comp_rh else 'Mubisys' if comp_erp else '',
                       empresa=emp, descricao=rubrica, documento=i, meio='Pix' if normal(meio) == 'PIX' else meio,
                       vinculo=vinculo, conta=plano, origem='RH + Mubisys' if e else 'Mubisys · vínculo RH')
-        for b in trans:
+        for b in t.get('pagamentos') or []:
             dtb = data(b.get('data_pagamento'))
             valor = centavos(b['valor'])
             if not (PRIMEIRO_DIA <= dtb <= corte) or valor == 0:

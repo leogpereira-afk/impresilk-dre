@@ -271,7 +271,8 @@ try{
   const metricas=await page.locator('.a-metrica>strong').allTextContents();assert.equal(metricas.length,4);assert.match(await page.locator('.a-contexto').innerText(),/Parcial até 21\/09/);
   assert.ok(await page.evaluate(()=>[...document.querySelectorAll('.a-metrica>strong')].every(el=>el.scrollWidth<=el.clientWidth+1)),'valores sem quebra ou corte');
   await page.screenshot({path:path.join(OUT,`${mobile?'mobile':'desktop'}-visao-geral.png`),fullPage:true});
-  assert.equal(await page.locator('#viewTabs .vig-ico').count(),15);
+  assert.equal(await page.locator('#viewTabs [data-view] .vig-ico').count(),15);
+  assert.equal(await page.locator('#iaMenu [data-secao] .vig-ico').count(),7);
   assert.equal(await page.locator('.a-dupla h2 .vig-ico').count(),2);
   assert.doesNotMatch(await page.locator('.a-dupla').innerText(),/<svg|undefined|NaN/);
   assert.equal(await page.locator('#aCompararPeriodo option[value="Set/2026"]').count(),0);
