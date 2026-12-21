@@ -10,6 +10,8 @@
   const posicao=['pagar','receber','pessoas','planejamento','config'];
   const pai={analises:'inicio',cfo:'inicio',indicadores:'inicio',custos:'inicio',retrabalho:'inicio',precos:'dre',permutas:'dre',resultado:'caixa',giro:'caixa',dfc:'caixa',balanco:'caixa',recebiveis:'receber',conferencia:'auditoria',parametros:'config',glossario:'config'};
   const caminhos={
+    inteligencia:'M3 4v16h18M7 15l4-5 4 2 5-7M16 5h4v4',
+    pendencia:'M12 3L2 21h20L12 3zM12 10v4m0 3v.4',
     cemig:'M6 3v2m6-4v3m6-1v2M3 9l2 1m14 0 2-1M8 11a4 4 0 0 1 8 0M4 13h16l2 7H2zM3 16.5h18M9 13l-1 7m7-7 1 7M12 20v2',
     inicio:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
     lancamentos:'M7 5H4v16h16V5h-3M8 3h8v4H8zM8 12h8M8 16h5',
@@ -38,6 +40,7 @@
     window.GDre?.limpar();
     window.CompetenciaERP?.limpar();
     window.CemigUI?.limpar();
+    window.SilkAnalises?.limpar();
     if($$('pageContent'))$$('pageContent').replaceChildren();
     if($$('detailContent'))$$('detailContent').replaceChildren();
   }
@@ -206,8 +209,13 @@
     for(const el of document.querySelectorAll('#viewTabs [data-view]')){
       const on=el.dataset.view===(pai[id]||id);el.classList.toggle('active',on);el.setAttribute('aria-current',on?'page':'false');
     }
-    document.body.classList.toggle('g-ativa',own||id==='cemig');
+    document.body.classList.toggle('g-ativa',own||id==='cemig'||id==='inteligencia');
     document.body.dataset.gView=id;
+    window.SilkAnalises?.menu(id);
+    if(id==='inteligencia'){
+      $$('qualityBar').hidden=true;$$('cfoTools').hidden=true;$$('pageDesc').hidden=false;
+      window.SilkAnalises?.montar();
+    }
     if(id==='cemig'){
       $$('qualityBar').hidden=true;$$('cfoTools').hidden=true;
       $$('pageDesc').hidden=false;
@@ -224,5 +232,5 @@
     const selected=document.querySelector('#viewTabs .active');
     if(selected&&selected.getBoundingClientRect().bottom>innerHeight&&innerWidth>900)selected.scrollIntoView({block:'nearest'});
   }
-  window.Gerencia={pagina,aposRender,limpar,go,context};
+  window.Gerencia={pagina,aposRender,limpar,go,context,ic};
 })();

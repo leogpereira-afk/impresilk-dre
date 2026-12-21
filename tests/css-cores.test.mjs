@@ -48,9 +48,9 @@ test('celular: tabela não estoura a tela, rótulo de linha sem caixa alta e alv
  assert.match(c,/#appShell>\.sidebar \.menu-toggle\{position:absolute/,'Menu na linha do topo');
  assert.doesNotMatch(bloco(ler('indicadores.css'),'@media(max-width:650px){.ind-nav'),/nowrap/,'as seis áreas quebram linha');
 });
-test('menu: quatorze áreas com ícones distintos; Ajuda e diálogo preservam acessibilidade',()=>{
+test('menu: quinze áreas com ícones distintos; Ajuda e diálogo preservam acessibilidade',()=>{
  const h=ler('index.html'),nav=h.match(/<nav id="viewTabs"[\s\S]*?<\/nav>/)[0],icons=[...nav.matchAll(/class="ic" aria-hidden="true">([^<]+)/g)].map(m=>m[1]);
- assert.equal(icons.length,14);assert.equal(new Set(icons).size,14);
+ assert.equal(icons.length,15);assert.equal(new Set(icons).size,15);
  assert.match(h,/<button id="helpBtn" data-view="ajuda">/);
  assert.match(h,/<dialog id="detailDialog" aria-labelledby="detailTitle">/);
 });

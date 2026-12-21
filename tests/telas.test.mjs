@@ -23,15 +23,15 @@ test('todo botão do menu tem título, página e rota; nenhum aparece duas vezes
  for(const v of novas)assert.ok(meta.includes(v),'subtela preservada: '+v);
 });
 test('rota por hash abre as telas novas e preserva mês, comparação e base',()=>{
- for(const v of novas){
+ for(const v of ['inteligencia',...novas]){
   const c=context(`#tela=${v}&mes=Ago%2F2026&comparar=Jul%2F2026&base=competencia`);c.run('restaurarRota()');
   assert.equal(c.run('state.view'),v);assert.equal(c.run('state.periodo'),'Ago/2026');assert.equal(c.run('state.comparar'),'Jul/2026');assert.equal(c.run('dreUI.base'),'competencia');
  }
  const c=context('#tela=inexistente&mes=Ago%2F2026');c.run("state.view='inicio';restaurarRota()");assert.equal(c.run('state.view'),'inicio','tela desconhecida não substitui a atual');
 });
-test('menu principal tem quatorze áreas e preserva o controle mobile',()=>{
+test('menu principal tem quinze áreas e preserva o controle mobile',()=>{
  const nav=html.match(/<nav id="viewTabs"[\s\S]*?<\/nav>/)[0];
- assert.deepEqual([...nav.matchAll(/data-view="([a-z]+)"/g)].map(m=>m[1]),["inicio", "lancamentos", "caixa", "diario", "pagar", "receber", "dre", "auditoria", "orcamento", "planejamento", "cemig", "detalhe", "pessoas", "config"]);
+ assert.deepEqual([...nav.matchAll(/data-view="([a-z]+)"/g)].map(m=>m[1]),["inicio", "inteligencia", "lancamentos", "caixa", "diario", "pagar", "receber", "dre", "auditoria", "orcamento", "planejamento", "cemig", "detalhe", "pessoas", "config"]);
  assert.match(html,/id="menuToggle"[^>]*aria-expanded="false"[^>]*aria-controls="menuLateral"/);
 });
 test('telas novas seguem a ordem cards, gráficos e tabela fechada, sem número inventado',()=>{
