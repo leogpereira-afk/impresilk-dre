@@ -1,5 +1,5 @@
-import fs from 'node:fs';import vm from 'node:vm';import {stripTypeScriptTypes} from 'node:module';import {test} from 'node:test';import assert from 'node:assert/strict';
-const context={Deno:{env:{get:()=>''},serve:()=>{}},createClient:()=>({}),TextEncoder,TextDecoder,Response,URL,URLSearchParams,AbortController,setTimeout,clearTimeout};vm.createContext(context);vm.runInContext(stripTypeScriptTypes(fs.readFileSync(new URL('../supabase/functions/dre-financas/index.ts',import.meta.url),'utf8').replace(/^import .*;$/mg,'')),context);
+import fs from 'node:fs';import vm from 'node:vm';import {stripTypeScriptTypes} from 'node:module';import {test} from 'node:test';import assert from 'node:assert/strict';import {carregarCors} from './cors-vm.mjs';
+const context={Deno:{env:{get:()=>''},serve:()=>{}},createClient:()=>({}),TextEncoder,TextDecoder,Response,URL,URLSearchParams,AbortController,setTimeout,clearTimeout};vm.createContext(context);carregarCors(context);vm.runInContext(stripTypeScriptTypes(fs.readFileSync(new URL('../supabase/functions/dre-financas/index.ts',import.meta.url),'utf8').replace(/^import .*;$/mg,'')),context);
 context.extrairLista=vm.runInContext('extrairLista',context);
 for(const [name,t,want] of [
  ['fora do período',{valor_titulo:100,pagamentos:[{data_pagamento:'2026-07-30',valor:100}]},0],

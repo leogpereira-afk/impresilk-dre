@@ -16,6 +16,7 @@
 // ============================================================================
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { corsHeaders } from "../_shared/cors.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -57,16 +58,6 @@ const DEFAULT_BASE = "https://api.mubisys.com/api";
 
 const sb = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });
 
-const CORS = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-token",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-};
-const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), {
-    status,
-    headers: { ...CORS, "content-type": "application/json; charset=utf-8" },
-  });
 
 async function getMeta(chave: string): Promise<any | null> {
   const { data, error } = await sb.from("dre_meta").select("valor").eq("chave", chave).maybeSingle();
@@ -373,6 +364,12 @@ async function papelNoDre(cracha: any): Promise<string | null> {
 }
 
 Deno.serve(async (req: Request) => {
+  const CORS = corsHeaders(req.headers.get("Origin"));
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { ...CORS, "content-type": "application/json; charset=utf-8" },
+    });
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json({ erro: "Use POST" }, 405);
   const m = String(req.headers.get("authorization") ?? "").match(/^Bearer\s+(.+)$/i);
