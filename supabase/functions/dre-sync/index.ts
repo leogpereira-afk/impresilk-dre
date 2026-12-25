@@ -32,6 +32,7 @@
 // ============================================================================
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { corsHeaders } from "../_shared/cors.ts";
 import { coleta } from "./coleta.ts";
 import { consultarIndicadores } from "./indicadores.mjs";
 import { gravarPosicao } from "./giro.mjs";
@@ -105,16 +106,6 @@ async function lerCracha(token: string): Promise<any | null> {
 
 const sb = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });
 
-const CORS = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-token",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-};
-const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), {
-    status,
-    headers: { ...CORS, "content-type": "application/json; charset=utf-8" },
-  });
 
 async function getReg(id: string): Promise<any | null> {
   const { data, error } = await sb.from("dre_registros").select("registro,atualizado_em")
@@ -172,6 +163,12 @@ async function crachaRevogado(sb: any, sistema: string, cracha: any): Promise<bo
 }
 
 Deno.serve(async (req: Request) => {
+  const CORS = corsHeaders(req.headers.get("Origin"));
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { ...CORS, "content-type": "application/json; charset=utf-8" },
+    });
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json({ erro: "Use POST" }, 405);
 

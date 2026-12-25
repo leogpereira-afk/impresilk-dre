@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import {stripTypeScriptTypes} from 'node:module';
 import {createHmac} from 'node:crypto';
 import {gravarCompetencia,consultarCompetencia,ErroCompetencia} from '../supabase/functions/dre-sync/competencia-coleta.mjs';
+import {carregarCors} from './cors-vm.mjs';
 
 const agora=new Date('2025-02-20T18:00:00Z'), colecao='competencia-gerencial';
 const item={codigo:'2.1.4',origem:'2.1.4',nome:'Salários',n:2,centavos:250010,pendente:false};
@@ -120,8 +121,10 @@ function servidor(){
   const sb=memoria();
   const ctx={Deno:{env:{get:k=>env[k]||''},serve:f=>{handler=f;}},createClient:()=>sb,consultarCompetencia,gravarCompetencia,ErroCompetencia,
     Request,Response,TextEncoder,TextDecoder,atob,btoa,console,crypto:globalThis.crypto};
+  vm.createContext(ctx);
+  carregarCors(ctx);
   const src=fs.readFileSync(new URL('../supabase/functions/dre-sync/index.ts',import.meta.url),'utf8').replace(/^import .*;$/mg,'');
-  vm.runInNewContext(stripTypeScriptTypes(src),ctx);
+  vm.runInContext(stripTypeScriptTypes(src),ctx);
   const login=(sis='dre',exp=Math.floor(Date.now()/1000)+60)=>{
     const h=Buffer.from('{"alg":"HS256"}').toString('base64url');
     const p=Buffer.from(JSON.stringify({sis,sub:'teste',papel:'admin',exp})).toString('base64url');
