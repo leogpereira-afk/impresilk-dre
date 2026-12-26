@@ -88,7 +88,7 @@ def consolidar(titulos, desde, ate):
             raise ColetaIncompleta("Título sem valor válido.")
         if origem and not re.fullmatch(r"2(?:\.[0-9]+)*", origem):
             raise ColetaIncompleta("Plano de contas incompatível com os gastos.")
-        codigo = previa.erp_mes.traduzir_plano(origem) if origem not in ("", "2") else "2.99"
+        codigo = previa.erp_mes.traduzir_plano(origem, nome) if origem not in ("", "2") else "2.99"
         nome = _nome_conta(codigo, nome)
         linhas = meses.setdefault(mes, {})
         linha = linhas.setdefault((pendente, origem, nome), {

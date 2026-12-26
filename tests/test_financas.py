@@ -10,6 +10,32 @@ import erp_os
 import erp_mes
 
 class CaixaTest(unittest.TestCase):
+    def test_revisao_do_erp_separa_contas_reutilizadas_e_concilia_o_total(self):
+        contas = [
+            ("2.13.3.1", "Parcelas de financiamento de máquinas", "2.13.7.1.1", 90),
+            ("2.13.3.2", "Financiamento de veículo", "2.13.7.1.2", 40),
+            ("2.13.3.3", "Parcelas de crédito para capital de giro", "2.13.7.1.3", 30),
+            ("2.13.4", "Empréstimos com terceiros", "2.17.2", 60),
+            ("2.12.13", "Doações", "2.15.13", 20),
+            ("2.2.2", "Material de escritório", "2.2.3", 10),
+            ("2.2.3", "Serviços avulsos de associações comerciais", "2.2.9", 12),
+            ("2.2.5.4", "Manutenção hidráulica predial", "2.2.10.4", 8),
+            ("2.2.6", "Devoluções e reembolsos a clientes", "2.2.6", 45),
+            ("2.2.7", "Mensalidades de associações", "2.2.7", 14),
+        ]
+        pagar = [{"id": i, "plano_contas": f"{c} - {nome}", "valor": valor}
+                 for i, (c, nome, destino, valor) in enumerate(contas)]
+        reg, _, _ = erp_mes.montar("Nov/2026", [], pagar, {}, lambda t: t["valor"], previa.codigo,
+                                  nomes_conhecidos={"2.2.6": "Devolução Cliente", "2.2.3": "CDL"})
+        valores = {c["code"]: c["value"] for c in reg["cells"]}
+        for origem, nome, destino, valor in contas:
+            with self.subTest(origem=origem):
+                self.assertEqual(erp_mes.traduzir_plano(origem, nome), destino)
+                self.assertEqual(valores[destino], valor)
+        self.assertEqual(valores["2"], sum(t["valor"] for t in pagar))
+        self.assertEqual(erp_mes.traduzir_plano("2.13.4", "Investimentos"), "2.16")
+        self.assertEqual(erp_mes.traduzir_plano("2.13.1", "Investimentos"), "2.16")
+
     def test_pagamento_fora_do_mes_nao_vira_valor_integral(self):
         t = {'valor_titulo':100,'pagamentos':[{'data_pagamento':'2026-07-30','valor':100}]}
         self.assertEqual(previa.valor_na_janela(t,'2026-08-01','2026-08-31'),0)

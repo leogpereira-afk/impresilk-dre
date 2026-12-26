@@ -117,7 +117,7 @@ var DRESimples=(()=>{
   '1.1':R('vendas'),'1.2':R('vendas'),'1.5':R('vendas'),'1.6':R('vendas'),
   '1.3':R('receitasFinanceiras'),'1.4':R('emprestimos'),'1.7':R('aIdentificar'),
   '2':R('fixasOutras','Saída sem linha na DRE'),
-  '2.1':R('pessoal'),'2.1.12':R('variaveis','','Comissão acompanha a venda'),
+  '2.1':R('pessoal'),'2.1.26.5':R('variaveis'),'2.1.23':R('variaveis'),'2.1.12':R('variaveis','','Comissão acompanha a venda'),
   '2.2':R('administrativas'),'2.2.6':R('devolucoes'),
   '2.3':R('ocupacao'),
   '2.4':R('taxas','Imposto lançado sem subconta'),
@@ -281,6 +281,18 @@ var CodigosMubisys=(()=>{
  }
  const ROBO={'2.99':'criada pelo robô (fatura sem detalhamento)','1.1.98':'criada pelo robô (recebido sem O.S. completa)','1.1.99':'criada pelo robô (produto sem classificação)'};
  const NORDESTE='2.13.7.1';
+ // A origem de um pagamento conciliado é mais precisa que a tradução histórica.
+ function origensObservadas(code,reg){
+  const nivelGrupo=code.includes('.')&&code.split('.').length===2;
+  const origens=new Set();
+  for(const e of reg?.eventos||[]){
+   const d=String(e?.contaGerencial||''),m=String(e?.contaOrigem||'');
+   if(!/^[12](\.\d+)*$/.test(m))continue;
+   if(d===code)origens.add(m);
+   else if(nivelGrupo&&prefixo(d,code))origens.add(m.split('.').slice(0,2).join('.'));
+  }
+  return [...origens].sort((a,b)=>a.localeCompare(b,'pt-BR',{numeric:true}));
+ }
  // Resultado: {tipo, codigos, texto}. tipo: igual | traduzido | varios | os | robo | renomeada | dividida | sem-codigo.
  function noMubisys(code,reg=null){
   code=String(code||'');
@@ -289,6 +301,14 @@ var CodigosMubisys=(()=>{
   const partes=code.split('.'),temNovo=partes.slice(1).some(x=>Number(x)>=PRIMEIRO_CODIGO);
   // vendas: produto sem código próprio ganha 51 em diante, a partir da O.S.
   if(code.startsWith('1.')&&temNovo)return {tipo:'os',codigos:[],texto:'criada pela O.S.'};
+  const observados=origensObservadas(code,reg);
+  if(observados.length)return {
+   tipo:observados.length>1?'varios':observados[0]===code?'igual':'traduzido',
+   codigos:observados,
+   texto:`Mubisys ${observados.join(' ou ')}`
+  };
+  if(reg?.trilhaClassificacao?.versao==='caixa-rev5-1'&&code.startsWith('2.'))
+   return {tipo:'sem-codigo',codigos:[],texto:'Origem sem vínculo confirmado neste mês'};
   if(code.startsWith('2.')&&temNovo){
    const origem=origemRenomeada(code,reg),cs=origem?candidatos(origem):[];
    return {tipo:'renomeada',codigos:cs,texto:cs.length?`renomeada; no Mubisys ${cs.join(' ou ')}`:'renomeada pelo robô: conferir no Mubisys'};

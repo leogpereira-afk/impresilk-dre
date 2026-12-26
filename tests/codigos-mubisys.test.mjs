@@ -72,3 +72,21 @@ test('plano de contas: mostra o código do Mubisys, acha a conta pelos dois cód
  assert.match(ler('plano-contas.js'),/<small>· \$\{esc\(c\.code\)\}\$\{planoMubisys\(c\)\}<\/small>\$\{semConta\}<\/h2>/,'o cabeçalho da conta mostra os dois códigos');
  assert.match(ler('plano-contas.js'),/<small>\$\{esc\(n\.code\)\}\$\{planoMubisys\(n\)\}<\/small><\/button>/,'a lista lateral também (I22)');
 });
+
+test('a conta da baixa conciliada tem prioridade sobre o código histórico',()=>{
+ const reg={
+  trilhaClassificacao:{versao:'caixa-rev5-1'},
+  eventos:[
+   {contaGerencial:'2.13.7.1.1',contaOrigem:'2.13.3.1'},
+   {contaGerencial:'2.17.2',contaOrigem:'2.13.4'},
+   {contaGerencial:'2.2.9',contaOrigem:'2.2.3'},
+   {contaGerencial:'2.2.10.4',contaOrigem:'2.2.5.4'},
+   {contaOrigem:'2.2.6'},
+  ],
+ };
+ assert.deepEqual(nm('2.13.7.1.1',reg).codigos,['2.13.3.1']);
+ assert.deepEqual(nm('2.17.2',reg).codigos,['2.13.4']);
+ assert.deepEqual(nm('2.2.9',reg).codigos,['2.2.3']);
+ assert.deepEqual(nm('2.2',reg).codigos,['2.2']);
+ assert.deepEqual(nm('2.2.6',reg).codigos,[]);
+});

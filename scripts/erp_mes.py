@@ -115,8 +115,98 @@ DE_PARA_SUBCONTA = [
 
 DE_PARA_FIXAS = [("2.4.1", "2.5.1"), ("2.4.3", "2.5.3")]
 
-def traduzir_plano(c):
-    """traduzir_plano: processa dados recebidos da origem autenticada."""
+# Códigos reutilizados pelo Mubisys exigem a combinação de código e nome.
+# O destino permanece no grupo gerencial usado nas fórmulas e comparativos.
+ROTAS_REV5 = {
+    "2.1.14": ("Adicionais e serviços da equipe", "2.1.26"),
+    "2.1.14.1": ("Diárias de trabalho", "2.1.26.1"),
+    "2.1.14.2": ("Empreitas da equipe interna", "2.1.26.2"),
+    "2.1.14.3": ("Limpeza pela equipe", "2.1.26.3"),
+    "2.1.14.4": ("Horas extras", "2.1.26.4"),
+    "2.1.14.5": ("Comissão interna", "2.1.26.5"),
+    "2.1.14.6": ("Bônus", "2.1.26.6"),
+    "2.1.14.7": ("Incentivo por viagem a serviço", "2.1.26.7"),
+    "2.2.2": ("Material de escritório", "2.2.3"),
+    "2.2.3": ("Serviços avulsos de associações comerciais", "2.2.9"),
+    "2.2.5": ("Manutenção predial", "2.2.10"),
+    "2.2.5.1": ("Manutenção de câmeras", "2.2.10.1"),
+    "2.2.5.2": ("Manutenção da rede de telefonia", "2.2.10.2"),
+    "2.2.5.3": ("Manutenção elétrica predial", "2.2.10.3"),
+    "2.2.5.4": ("Manutenção hidráulica predial", "2.2.10.4"),
+    "2.2.5.5": ("Manutenção de ar-condicionado", "2.2.10.5"),
+    "2.2.5.6": ("Manutenção da estrutura predial", "2.2.10.6"),
+    "2.2.5.7": ("Manutenção de extintores", "2.2.10.7"),
+    "2.2.6": ("Devoluções e reembolsos a clientes", "2.2.6"),
+    "2.2.7": ("Mensalidades de associações", "2.2.7"),
+    "2.13.1": ("Investimentos", "2.16"),
+    "2.13.1.1": ("Investimentos", "2.16.1"),
+    "2.13.2": ("Credinor", "2.17.1"),
+    "2.13.2.1": ("Pronampe", "2.17.1.1"),
+    "2.13.2.2": ("Veicular", "2.13.7.1.2.1"),
+    "2.13.3": ("Banco do Nordeste", "2.17.4"),
+    "2.13.3.1": ("Parcelas de financiamento de máquinas", "2.13.7.1.1"),
+    "2.13.3.2": ("Financiamento de veículo", "2.13.7.1.2"),
+    "2.13.3.3": ("Parcelas de crédito para capital de giro", "2.13.7.1.3"),
+    "2.13.4": ("Empréstimos com terceiros", "2.17.2"),
+}
+PUBLICIDADE_REV5 = (
+    "Publicidade, comunicação e eventos",
+    "Produção de conteúdo para redes sociais",
+    "Panfletos", "Publicidade em rádio", "Serviços de agência publicitária",
+    "Produção de vídeo publicitário", "Fotografia publicitária", "Meta", "Google",
+    "Desenvolvimento de peças publicitárias", "Eventos promocionais",
+    "Patrocínios", "Veiculação em outdoor", "Doações",
+)
+ROTAS_REV5.update({
+    "2.12" + (f".{i}" if i else ""): (nome, "2.15" + (f".{i}" if i else ""))
+    for i, nome in enumerate(PUBLICIDADE_REV5)
+})
+NOMES_REV5 = {
+    "1.2": "Portas e painéis",
+    "1.3": "Aluguéis e juros recebidos",
+    "1.4": "Empréstimos e antecipações recebidos",
+    "1.5": "Materiais de campanha política",
+    "1.6": "Produtos de ponto de venda (PDV)",
+    "1.7": "Entradas pendentes de identificação",
+    "2.1": "Despesas com pessoal",
+    "2.1.26": "Adicionais e serviços da equipe",
+    "2.2": "Despesas administrativas",
+    "2.2.10": "Manutenção predial",
+    "2.4": "Impostos, taxas e guias",
+    "2.5": "Ocupação, utilidades e tecnologia",
+    "2.6": "Máquinas, equipamentos e ferramentas",
+    "2.7": "Frota e veículos",
+    "2.8": "Serviços de terceiros e comissões",
+    "2.10": "Despesas de viagem",
+    "2.11": "Serviços externos",
+    "2.12": "Materiais e insumos de produção",
+    "2.13": "Despesas bancárias e financiamentos",
+    "2.13.6": "Liquidação de antecipações de recebíveis",
+    "2.13.7": "Parcelas de financiamento de ativos e capital de giro",
+    "2.13.7.1": "Parcelas por finalidade do financiamento",
+    "2.13.7.1.2": "Financiamento de veículo",
+    "2.14": "Movimentações de sócios e beneficiários",
+    "2.15": "Publicidade, comunicação e eventos",
+    "2.16": "Investimentos",
+    "2.17": "Liquidação de empréstimos e financiamentos",
+    "2.17.1": "Credinor",
+}
+
+def normalizar_nome(nome):
+    sem_acentos = unicodedata.normalize("NFD", str(nome or "").lower()).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]", "", sem_acentos)
+
+def rota_rev5(c, nome):
+    esperado, destino = ROTAS_REV5.get(c, ("", None))
+    if destino and normalizar_nome(nome) == normalizar_nome(esperado):
+        return destino
+    return None
+
+def traduzir_plano(c, nome=""):
+    """Traduz a conta do ERP para o código usado nas fórmulas gerenciais."""
+    destino = rota_rev5(c, nome)
+    if destino:
+        return destino
     for novo, canon in DE_PARA_SUBCONTA + DE_PARA_FIXAS + DE_PARA_PLANO_NOVO:
         if c == novo or c.startswith(novo + "."):
             return canon + c[len(novo):]
@@ -125,6 +215,11 @@ def traduzir_plano(c):
 def ajustar_conta(c, nome, texto):
     """ajustar_conta: processa dados recebidos da origem autenticada."""
     t = str(texto or "").upper()
+    destino = rota_rev5(c, nome)
+    if destino:
+        if c == "2.13.2.2":
+            nome = "Financiamento de veículo · Credinor"
+        return destino, nome, None
     if c.startswith("2."):
         c = traduzir_plano(c)
 
@@ -152,21 +247,23 @@ def pendencias_de_classificacao(pagar, receber, valor_janela, regras_privadas=No
     for t in pagar:
         d = (str(t.get("descricao") or "") + " " + str(t.get("origem") or "")).upper()
         pc = str(t.get("plano_contas") or "")
-        c = pc.split("-")[0].strip()
+        c, _, nome = pc.partition("-")
+        c = c.strip()
+        gerencial = traduzir_plano(c, nome)
 
         for regra in (regras_privadas or {}).get("alertas", []):
             marcador = str(regra.get("contem") or "").upper()
             prefixo = str(regra.get("prefixo") or "")
-            if marcador and prefixo and marcador in d and traduzir_plano(c).startswith(prefixo):
+            if marcador and prefixo and marcador in d and gerencial.startswith(prefixo):
                 out.append({"tipo":regra["tipo"],"conta":c,"valor":round(valor_janela(t),2),"texto":regra["texto"]})
 
         forn = str(t.get("origem") or "").upper()
-        if "CEMIG" in forn and not traduzir_plano(c).startswith("2.5.3"):
+        if "CEMIG" in forn and not gerencial.startswith("2.5.3"):
             out.append({"tipo": "consumo-fora-do-galho", "conta": c,
                         "valor": round(valor_janela(t), 2),
                         "texto": f"Conta da CEMIG lançada em {pc[:34]} — fora do galho de energia. "
                                  f"O painel vai contar como outra coisa."})
-        if ("COPASA" in forn or "SANEAMENTO" in forn) and not traduzir_plano(c).startswith("2.5.1"):
+        if ("COPASA" in forn or "SANEAMENTO" in forn) and not gerencial.startswith("2.5.1"):
             out.append({"tipo": "consumo-fora-do-galho", "conta": c,
                         "valor": round(valor_janela(t), 2),
                         "texto": f"Conta de água lançada em {pc[:34]} — fora do galho de água."})
@@ -266,9 +363,7 @@ def _renome_conhecido(c, nome, regras_privadas=None):
 
 def _texto_igual(a, b):
     """_texto_igual: processa dados recebidos da origem autenticada."""
-    limpa = lambda s: re.sub(r"[^a-z0-9]", "", unicodedata.normalize("NFD", str(s or "").lower())
-                             .encode("ascii", "ignore").decode())
-    x, y = limpa(a), limpa(b)
+    x, y = normalizar_nome(a), normalizar_nome(b)
     if not x or not y:
         return True
     if x == y:
@@ -324,16 +419,22 @@ def montar(label, receber, pagar, por_produto, valor_janela, codigo,
 
     remanejadas = {}
     vistos_cod = {}
+    rotas_confirmadas = set()
     for t in pagar:
         c0, n0 = codigo(t.get("plano_contas"))
         if not c0:
             c0, n0 = "2", "Despesas"
         if c0 == "2":
             c0, n0 = "2.99", "Fatura de cartão (sem detalhamento)"
+        destino = rota_rev5(c0, n0)
+        if destino:
+            rotas_confirmadas.add(destino)
         c0, n0, _ = ajustar_conta(c0, n0, t.get("descricao"))
         vistos_cod.setdefault(c0, n0)
+    if rotas_confirmadas:
+        nomes.update(NOMES_REV5)
     for c0 in sorted(vistos_cod, key=lambda x: (x.count("."), x)):
-        remanejadas[c0] = sem_colisao(c0, vistos_cod[c0])
+        remanejadas[c0] = c0 if c0 in rotas_confirmadas else sem_colisao(c0, vistos_cod[c0])
 
     for t in pagar:
         c, nome = codigo(t.get("plano_contas"))
@@ -379,7 +480,7 @@ def montar(label, receber, pagar, por_produto, valor_janela, codigo,
         novos = {}
         for c, v in folhas.items():
             g = ".".join(c.split(".")[:2])
-            if "." in g and g != "2.99" and g not in nomes_conhecidos and g not in NOMES_BASE:
+            if "." in g and g != "2.99" and g not in nomes_conhecidos and g not in NOMES_BASE and (not rotas_confirmadas or g not in NOMES_REV5):
                 novos[g] = round(novos.get(g, 0.0) + v, 2)
         for g, v in sorted(novos.items()):
             pendencias.append({"tipo": "conta-nova-no-erp", "conta": g, "valor": v,
@@ -403,7 +504,8 @@ def montar(label, receber, pagar, por_produto, valor_janela, codigo,
         nomes[c] = prod
         folhas[c] = round(folhas.get(c, 0.0) + v, 2)
 
+    versao = "caixa-rev5-1" if rotas_confirmadas else "caixa-trilha-1"
     return ({"id": re.sub(r"[^\w]+", "_", label.strip()), "label": label,
              "company": "Impresilk + Universo", "basis": "Caixa gerencial · compõe DRE",
              "origem": "erp", "cells": _acumular(folhas, nomes),
-             "pendencias": pendencias, "trilhaClassificacao":{"versao":"caixa-trilha-1","titulos":trilha}}, reg, reman)
+             "pendencias": pendencias, "trilhaClassificacao":{"versao":versao,"titulos":trilha}}, reg, reman)

@@ -154,7 +154,7 @@ def normalizar(t, recurso, quitado=False):
         "pagamentos": pagamentos,
         "centro": str(t.get("centro_custo") or "").strip() if lado == "pagar" else "",
         # Conta do plano no código do painel (o mesmo que a DRE usa), só no a pagar.
-        "plano": previa.erp_mes.traduzir_plano(previa.codigo(t.get("plano_contas"))[0]) if lado == "pagar" else "",
+        "plano": previa.erp_mes.traduzir_plano(*previa.codigo(t.get("plano_contas"))) if lado == "pagar" else "",
         "noDre": str(t.get("compoe_dre") or "").strip().lower() == "sim",
     }, None
 
