@@ -492,7 +492,12 @@ def processar(ini, meses_servidor=None):
     rec_class = round(sum(valor_na_janela(t, si, sf) for t in receber if codigo(t.get("plano_contas"))[0]), 2)
     desp_total = round(sum(valor_na_janela(t, si, sf) for t in pagar), 2)
 
-    fatura = [t for t in pagar if codigo(t.get("plano_contas"))[0] in ("2", "")]
+    def fatura_sem_detalhe(titulo):
+        conta, nome = codigo(titulo.get("plano_contas"))
+        gerencial, _, _ = erp_mes.ajustar_conta(conta, nome, titulo.get("descricao"))
+        return gerencial in ("", "2", "2.99", "2.99.1")
+
+    fatura = [t for t in pagar if fatura_sem_detalhe(t)]
     fatura_v = round(sum(valor_na_janela(t, si, sf) for t in fatura), 2)
 
     operacionais = [t for t in receber if t.get("tipo") == "Receita operacional"]

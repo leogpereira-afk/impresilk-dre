@@ -138,6 +138,14 @@ ROTAS_REV5 = {
     "2.2.5.7": ("Manutenção de extintores", "2.2.10.7"),
     "2.2.6": ("Devoluções e reembolsos a clientes", "2.2.6"),
     "2.2.7": ("Mensalidades de associações", "2.2.7"),
+    "2.10.1": ("Tarifas de cobrança por boleto", "2.13.1"),
+    "2.10.2": ("Outras tarifas bancárias", "2.13.2"),
+    "2.10.3": ("Tarifas de manutenção de contas bancárias", "2.13.3"),
+    "2.10.4": ("Juros de antecipação de recebíveis", "2.13.4"),
+    "2.10.5": ("Juros de cartão de crédito", "2.13.5"),
+    "2.10.6": ("IOF em extrato bancário", "2.13.9"),
+    "2.10.7": ("Pagamento de fatura de cartão", "2.99.1"),
+    "2.10.8": ("Juros de empréstimos e financiamentos", "2.13.10"),
     "2.13.1": ("Investimentos", "2.16"),
     "2.13.1.1": ("Investimentos", "2.16.1"),
     "2.13.2": ("Credinor", "2.17.1"),
@@ -190,6 +198,7 @@ NOMES_REV5 = {
     "2.16": "Investimentos",
     "2.17": "Liquidação de empréstimos e financiamentos",
     "2.17.1": "Credinor",
+    "2.99": "Saídas pendentes de detalhamento",
 }
 
 def normalizar_nome(nome):
@@ -216,10 +225,16 @@ def ajustar_conta(c, nome, texto):
     """ajustar_conta: processa dados recebidos da origem autenticada."""
     t = str(texto or "").upper()
     destino = rota_rev5(c, nome)
+    if destino == "2.99.1":
+        return destino, nome, {
+            "tipo": "fatura-cartao-sem-detalhamento", "conta": destino,
+            "texto": "O ERP registrou o pagamento da fatura. Confira os itens da fatura para classificar as compras.",
+        }
     if destino:
         if c == "2.13.2.2":
             nome = "Financiamento de veículo · Credinor"
-        return destino, nome, None
+        if destino != "2.13.5":
+            return destino, nome, None
     if c.startswith("2."):
         c = traduzir_plano(c)
 
@@ -448,7 +463,8 @@ def montar(label, receber, pagar, por_produto, valor_janela, codigo,
             pend["valor"] = round(valor_janela(t), 2)
             pendencias.append(pend)
         c = remanejadas.get(c, c)
-        nomes[c] = nome or nomes.get(c, c)
+        if c != "2.99" or not rotas_confirmadas:
+            nomes[c] = nome or nomes.get(c, c)
         folhas[c] = round(folhas.get(c, 0.0) + valor_janela(t), 2)
         vincular(t, "saida", c)
 

@@ -131,7 +131,7 @@ var DRESimples=(()=>{
   '2.8':R('administrativas'),'2.8.5':R('variaveis','','Comissão acompanha a venda'),
   '2.9':R('pessoal'),'2.10':R('variaveis'),'2.11':R('variaveis'),'2.12':R('variaveis','','Compras pagas no mês, não o custo do que foi vendido'),
   '2.12.11':R('marketing','','Marketing lançado dentro de Materiais'),'2.12.12':R('marketing','','Marketing lançado dentro de Materiais'),
-  '2.13':R('semDetalhamento','Bancária fora das subcontas de tarifa e juros: confira se é dívida ou despesa'),'2.13.1':R('despesasFinanceiras'),'2.13.2':R('despesasFinanceiras'),'2.13.3':R('despesasFinanceiras'),'2.13.4':R('despesasFinanceiras'),'2.13.5':R('despesasFinanceiras'),'2.13.6':R('dividas'),'2.13.7':R('dividas'),'2.13.7.1.1':R('investimentos'),'2.13.7.1.2':R('investimentos'),'2.13.52':R('semDetalhamento','Fatura de cartão sem os lançamentos'),
+  '2.13':R('semDetalhamento','Bancária fora das subcontas de tarifa e juros: confira se é dívida ou despesa'),'2.13.1':R('despesasFinanceiras'),'2.13.2':R('despesasFinanceiras'),'2.13.3':R('despesasFinanceiras'),'2.13.4':R('despesasFinanceiras'),'2.13.5':R('despesasFinanceiras'),'2.13.6':R('dividas'),'2.13.7':R('dividas'),'2.13.7.1.1':R('investimentos'),'2.13.7.1.2':R('investimentos'),'2.13.10':R('despesasFinanceiras'),'2.13.9':R('despesasFinanceiras'),'2.13.52':R('semDetalhamento','Fatura de cartão sem os lançamentos'),
   '2.14':R('socios'),'2.14.3':R('dividas'),'2.14.3.4':R('investimentos'),
   '2.15':R('marketing'),'2.16':R('investimentos'),'2.16.51':R('dividas','Empréstimo de terceiros dentro de Investimentos'),
   '2.17':R('dividas'),'2.18':R('transferencias'),'2.99':R('semDetalhamento')
