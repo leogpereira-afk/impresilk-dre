@@ -184,3 +184,21 @@ body.g-ativa .a-app .a-contexto{margin:4px 0;gap:9px}
 .ce-opcoes .ce-status{color:var(--a-muted)}
 .ce-opcoes .ce-fontes summary{color:var(--g-tone)}
 @media(max-width:740px){.ce-opcoes .g-filtros .g-field{display:grid;grid-template-columns:48px 1fr;width:100%}.ce-opcoes .g-filtros .g-field select{max-width:100%;width:100%;min-width:0}}
+
+/* Antecipações e pagamentos na DRE e no caixa realizado. */
+.g-ant .ga-heading{display:flex;align-items:baseline;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.g-ant .ga-heading span,.g-ant small{font-size:12px;color:var(--a-muted)}
+.g-ant .ga-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:var(--a-bg);border:1px solid var(--g-hair);border-radius:10px;overflow:hidden;margin:10px 0}
+.g-ant .ga-grid>div{padding:12px 14px;display:grid;gap:4px;align-content:start;min-width:0;overflow-wrap:anywhere}
+.g-ant .ga-grid>div:last-child{background:var(--a-soft)}
+.g-ant .ga-grid strong{font-size:clamp(15px,1.32vw,20px);font-variant-numeric:tabular-nums;line-height:1.28;letter-spacing:-.025em;color:var(--g-ink)}
+.g-ant .ga-grid small:first-child{font-weight:650;color:var(--g-ink)}
+.g-ant .ga-alert{border-left:3px solid #ca8421;border-radius:4px;background:var(--a-bg);font-size:13px;padding:9px 12px;color:var(--g-ink);line-height:1.45;overflow-wrap:anywhere}
+.g-ant .ga-alert p{margin:3px 0 0;font-size:12px}
+.g-ant details{border-top:1px solid var(--g-hair);max-width:100%}
+.g-ant summary{color:var(--g-tone);cursor:pointer;font-size:13px;font-weight:650;padding:11px 0}
+.g-ant .g-scroll{max-height:350px}
+.g-ant .g-table th[scope=row]{white-space:nowrap}
+.g-ant .g-table td:nth-child(3){white-space:nowrap;font-variant-numeric:tabular-nums}
+@media(max-width:1020px){.g-ant .ga-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.g-ant .ga-grid>div{padding:10px}}
+@media(max-width:410px){.g-ant .ga-grid>div{padding:8px}.g-ant .ga-grid strong{font-size:14px}.g-ant small{font-size:11px}}

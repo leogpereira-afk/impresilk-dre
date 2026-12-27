@@ -150,6 +150,58 @@ def codigo(pc):
     m = re.match(r"^([\d][\d.]*?)\s*-\s*(.*)$", str(pc or "").strip())
     return (m.group(1).rstrip("."), (m.group(2) or "").strip()) if m else ("", "")
 
+def antecipacoes_do_mes(receber, pagar, si, sf):
+    """Detalhe das baixas pelo plano de origem, sem somar novamente ao caixa."""
+    from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+    vistos = {}
+    for lado, titulos in (("receber", receber), ("pagar", pagar)):
+        for t in titulos:
+            conta, rotulo = codigo(t.get("plano_contas"))
+            nome = erp_mes.normalizar_nome(rotulo)
+            # A numeração gerencial e a histórica reutilizam estes códigos.
+            if lado == "receber" and re.fullmatch(r"1\.4\.3(?:\.\d+)*", conta) and nome.startswith(("antecipacoes", "antecipacao")):
+                tipo = "entrada"
+            elif lado == "pagar" and re.fullmatch(r"2\.13\.5(?:\.\d+)*", conta) and nome.startswith((
+                    "liquidacaoderecebiveis", "liquidacaodeantecipacoesderecebiveis")):
+                tipo = "liquidacao"
+            elif lado == "pagar" and conta == "2.10.4" and nome == "jurosdeantecipacaoderecebiveis":
+                tipo = "juros"
+            else:
+                continue
+            if str(t.get("status") or "").strip().lower().startswith("cancel"):
+                continue
+            empresa = str(t.get("empresa") or t.get("empresa_id") or "Não informada")
+            titulo = str(t["id"]).strip() if t.get("id") is not None else ""
+            incluido = str(t.get("compoe_dre", "")).lower() == "sim"
+            for pg in t.get("pagamentos") or []:
+                dia = str(pg.get("data_pagamento") or pg.get("data_credito") or "")[:10]
+                try:
+                    dia = datetime.date.fromisoformat(dia).isoformat()
+                except ValueError:
+                    raise ValueError("Data inválida na baixa de antecipação.") from None
+                if not si <= dia <= sf:
+                    continue
+                baixa = str(pg["id"]).strip() if pg.get("id") is not None else ""
+                if not titulo or not baixa:
+                    raise ValueError("Antecipação sem identificador de título ou baixa.")
+                try:
+                    valor = Decimal(str(pg.get("valor")))
+                    if not valor.is_finite():
+                        raise InvalidOperation
+                    centavos = int((valor * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+                except InvalidOperation:
+                    raise ValueError("Valor inválido na baixa de antecipação.") from None
+                conciliado = pg.get("conciliado")
+                if not isinstance(conciliado, bool):
+                    conciliado = {"sim": True, "nao": False}.get(erp_mes.normalizar_nome(conciliado))
+                mov = dict(tipo=tipo, conta=conta, titulo=titulo, baixa=baixa, dia=dia,
+                           centavos=centavos, incluido=incluido, conciliado=conciliado, empresa=empresa)
+                chave = (lado, titulo, baixa)
+                if chave in vistos and vistos[chave] != mov:
+                    raise ValueError("Baixa de antecipação alterada durante a coleta.")
+                vistos[chave] = mov
+    return {"versao": 1, "movimentos": list(vistos.values())}
+
 def por_dia(titulos, ini, fim):
     """por_dia: processa dados recebidos da origem autenticada."""
     dias = {}
@@ -499,6 +551,7 @@ def processar(ini, meses_servidor=None):
 
     pagar = coletar("contas-pagar", ini, fim_coleta)
     receber = coletar("contas-receber", ini, fim_coleta)
+    antecipacoes = antecipacoes_do_mes(receber, pagar, si, sf)
     na_dre = lambda L: [t for t in L if str(t.get("compoe_dre", "")).lower() == "sim"]
     pagar, receber = na_dre(pagar), na_dre(receber)
 
@@ -586,6 +639,7 @@ def processar(ini, meses_servidor=None):
         cfg_atual.get("contasRemanejadas"), regras_privadas)
 
     previa["pendencias"] = registro.get("pendencias") or []
+    registro["antecipacoes"] = antecipacoes
 
     registro["eventos"] = eventos_financeiros(receber,"entrada",si,sf) + eventos_financeiros(pagar,"saida",si,sf)
     for natureza,total in (("entrada",rec_total),("saida",desp_total)):

@@ -162,7 +162,8 @@
 
   function pagina(id,c){
     if(id==='inicio')return dashboard(c);
-    return {cards:cards(c),filters:filtros(c),html:''};
+    const ant=c.f.base==='caixa'?window.AntecipacoesDRE?.painel(c,c.f.itens.map(x=>x.reg)):null;
+    return {cards:cards(c),filters:filtros(c),html:ant?.html||''};
   }
   window.GDre={pagina,escopo,equilibrio,impactos,limpar(){window.ImpresilkAnalise?.definirIntervalo(null);}};
 })();

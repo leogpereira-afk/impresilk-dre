@@ -176,14 +176,15 @@
       quadro(c,'Menor saldo',cheio?min.minimo:null,notaMin,'Quando foi o ponto mais baixo?','Menor valor entre a abertura e os encerramentos disponíveis. '+(cheio?reserva:saldoPend),fonte+abertura,ir(c,'diario'),saldoPend)
     ];
     const menu=c.select('Frequência',h.comDias?[['mes','Mensal'],['semana','Semanal no mês'],['dia','Diária']]:[['mes','Mensal']],h.comDias?u.frequencia:'mes',v=>{u.frequencia=v;c.refresh();});
-    const html=alternar+bloco('Entradas e saídas realizadas',tools(menu)+fonte+
+    const ant=window.AntecipacoesDRE?.painel(c,ms.map(x=>x.m.reg));
+    const html=alternar+(ant?.html||'')+bloco('Entradas e saídas realizadas',tools(menu)+fonte+
       (h.comDias?'':nota(c,'Frequência mensal. As baixas datadas precisam fechar com as entradas e saídas de cada mês para abrir dias e semanas.',true))+
       (!cheio?nota(c,saldoPend+'. Conferir em Parâmetros a abertura, as lacunas da sequência e os ajustes de cada mês.',true):nota(c,reserva,!!min.primeiro))+
       grafico(c,linhas.length===1&&h.comDias?diasDoMes(ms[0]):linhas,false,h.reserva)+q.html+nota(c,'Selecione um período para consultar as baixas. O fluxo da DRE inclui quitações em permuta e transferências registradas. O saldo calculado ainda depende de conferência bancária.'))+
       bloco('Operação, investimento e financiamento',tabela+tools(c.btn('Abrir a DFC por conta',ir(c,'dfc'))))+
       bloco('Movimentação sem permutas',linha(c,pcab,ponte.map(([l,a,b,v,t])=>[l,m(cent(a)),m(cent(b)),m(cent(v)),t]))+
         nota(c,'A retirada das permutas exige formas de quitação conferidas e totais iguais aos da DRE. Confira transferências internas sem par identificado antes de tratar este fluxo como dinheiro livre.')+tools(c.btn('Conferir permutas',ir(c,'permutas'))));
-    return {cards,html,rows:[...q.rows,[],cab,...dfc,[],pcab,...ponte]};
+    return {cards,html,rows:[...q.rows,[],cab,...dfc,[],pcab,...ponte,...(ant?.rows||[])]};
   }
 
   // Um saldo do ERP é uma referência da posição. Extratos e contagens têm de
