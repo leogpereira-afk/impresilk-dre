@@ -63,3 +63,23 @@ class TestPlanoAtual(unittest.TestCase):
         r,_,_=montar('Mar/2026',[],ts,{},lambda t:t['valor'],p.codigo,nomes_conhecidos=nomes)
         v={c['code']:c['value'] for c in r['cells']}
         self.assertEqual((v['2.14.1.4'],v['2.1.4'],v['2']), (11,58,69))
+
+    def test_modelo_distingue_contas_sem_multiplicar_o_recebimento(self):
+        contas, destinos = p.erp_os.vincular_modelos({'Original':'1.1.2'}, {
+            'Exemplo':{'Opção A':'1.1.1.3.1', 'Opção B':'1.2.1'},
+            'Outro':{'Opção A':'1.5.1'}})
+        itens = [dict(item=n, modelo=m, variacao=v, valor_final=1) for n,m,v in (
+            ('Exemplo','Opção A','R'), ('Exemplo','Opção B','R'), ('Exemplo','Opção A','V'),
+            ('Outro','Opção A','R'), ('Original','Opção A','R'), ('Novo','Opção A','V'))]
+        por, diag = p.erp_os.ratear([dict(despesa='123')],{'123':{'itens':itens}},lambda t:60, destinos)
+        self.assertEqual(diag['valorRateado'],60)
+        self.assertEqual(p.erp_os.por_conta(por,contas),
+                         ({'1.1.1.3.1':20,'1.2.1':10,'1.5.1':10,'1.1.2':10},{'Novo':10}))
+        self.assertEqual(p.erp_mes.galho_do_produto('Exemplo · Opção B',contas),'1.2')
+        self.assertEqual(p.erp_mes.galho_do_produto('Outro · Opção A',contas),'1.5')
+
+    def test_modelos_rejeitam_destino_financeiro_custo_e_chave_ambigua(self):
+        for modelo in ({'A':{'B':'2.1'}}, {'A':{'B':'1.4'}}, {'A':{'B':'1.7'}},
+                       {'A':{'B':'1.2', ' B ':'1.5'}}, {'A · B':{'C':'1.2'},'A':{'B · C':'1.2'}}):
+            with self.assertRaises(ValueError):
+                p.erp_os.vincular_modelos({}, modelo)

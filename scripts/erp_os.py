@@ -90,7 +90,29 @@ def itens_da_os(os_obj):
                           "modelo": str(it.get("modelo") or "").strip(), "valor": v})
     return saida
 
-def ratear(recebimentos, cache_os, valor_de):
+def vincular_modelos(mapa_conta, modelos):
+    """Completa as famílias antigas com os pares exatos do cadastro privado."""
+    if not isinstance(modelos, dict):
+        raise ValueError("Cadastro de modelos inválido.")
+    contas = dict(mapa_conta)
+    destinos = {}
+    for produto, opcoes in modelos.items():
+        if not isinstance(produto, str) or not produto.strip() or not isinstance(opcoes, dict):
+            raise ValueError("Produto inválido no plano de receitas.")
+        for modelo, conta in opcoes.items():
+            if (not isinstance(modelo, str) or not modelo.strip() or not isinstance(conta, str)
+                    or not re.fullmatch(r"1(?:\.1\.[12]|\.[256])(?:\.[0-9]+)*", conta)):
+                raise ValueError("Modelo ou conta incompatível com receita operacional.")
+            chave = (produto.strip(), modelo.strip())
+            nome = " · ".join(chave)
+            if chave in destinos or nome in contas:
+                raise ValueError("Vínculo de produto e modelo ambíguo.")
+            destinos[chave] = nome
+            contas[nome] = conta
+    return contas, destinos
+
+
+def ratear(recebimentos, cache_os, valor_de, destinos=None):
     """ratear: processa dados recebidos da origem autenticada."""
     por_produto, diag = {}, {"titulos": 0, "rateados": 0, "semOS": 0,
                              "valorSemOS": 0.0, "valorRateado": 0.0, "osFaltando": []}
@@ -120,7 +142,9 @@ def ratear(recebimentos, cache_os, valor_de):
         pesos = {}
         for i in itens:
             if i["valor"] > 0:
-                pesos[i["item"]] = pesos.get(i["item"], Decimal("0")) + Decimal(str(i["valor"]))
+                # A variação não tem plano de contas independente do modelo.
+                nome = (destinos or {}).get((i["item"], i["modelo"]), i["item"])
+                pesos[nome] = pesos.get(nome, Decimal("0")) + Decimal(str(i["valor"]))
         centavos = int((Decimal(str(abs(v))) * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
         total_pesos = sum(pesos.values())
         exatos = {nome: Decimal(centavos) * peso / total_pesos for nome, peso in pesos.items()}

@@ -494,7 +494,8 @@ def processar(ini, meses_servidor=None):
         for nome, conta in produtos_aprovados.items()
     ):
         raise RuntimeError("Famílias privadas de produtos inválidas; nada foi gravado.")
-    mapa_produtos = {**erp_os.MAPA_CONTA, **produtos_aprovados}
+    mapa_produtos, destinos = erp_os.vincular_modelos(
+        {**erp_os.MAPA_CONTA, **produtos_aprovados}, regras_privadas.get("modelos", {}))
 
     pagar = coletar("contas-pagar", ini, fim_coleta)
     receber = coletar("contas-receber", ini, fim_coleta)
@@ -528,7 +529,7 @@ def processar(ini, meses_servidor=None):
     operacionais = [t for t in receber if t.get("tipo") == "Receita operacional"]
     cache_os = buscar_os(operacionais)
     por_produto, diag_os = erp_os.ratear(operacionais, cache_os,
-                                         lambda t: valor_na_janela(t, si, sf))
+                                         lambda t: valor_na_janela(t, si, sf), destinos)
 
     contas_os, produtos_sem_conta = erp_os.por_conta(por_produto, mapa_produtos)
     for t in receber:
