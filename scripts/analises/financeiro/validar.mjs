@@ -14,7 +14,12 @@ function validarLado(d, lado, skus, pedidos) {
   for (const t of titulos) {
     conferir(t.id && !ids.has(t.id),'Título duplicado.')
     ids.add(t.id)
-    conferir(diaValido(t.emissao) && t.emissao<=d.data,'Emissão inválida.')
+    // O filtro de vencimentos já traz o próximo ano. Uma provisão a pagar
+    // sem baixa fica na agenda. A data de emissão real continua intacta.
+    const previsao=lado==='pagar' && t.status==='Pendente' && t.emissao>d.data &&
+      diaValido(t.vencimento) && t.vencimento>=t.emissao && t.vencimento<=d.resumo.ateVencimento &&
+      t.saldo>0 && !t.vencido && !t.pagamentos.length && !t.abatimento && cent(t.saldo)===cent(t.valor)
+    conferir(diaValido(t.emissao) && (t.emissao<=d.data || previsao),'Emissão inválida.')
     conferir(diaValido(t.vencimento) || (!t.vencimento && t.apurar && !t.vencido),'Vencimento inválido.')
     conferir(t.saldo>=0,'Saldo negativo.')
     if (t.historico) {

@@ -139,3 +139,24 @@ test('grafias da Universo em consultas diferentes preservam o mesmo título',t=>
   executar('validar')
   assert.equal(ler('dados.json').pagar.length,2)
 })
+
+test('previsão de despesa futura sem baixa não interrompe a validação do caixa', t=>{
+  const {executar,ler,consulta,pagar}=lote(t)
+  const prevista=titulo(9,{plano_contas:'2.4.4.1 - Compromisso',pagamentos:[],valor_pagamento:0,
+    valor_saldo:100,data_despesa:'2027-02-01',data_vencimento:'2027-02-05'})
+  consulta('pagar',[...pagar,prevista])
+  executar('coletar')
+  executar('validar')
+  const compromisso=ler('dados.json').pagar.find(r=>r.id==='9')
+  assert.equal(compromisso.saldo,100)
+  assert.equal(compromisso.pagamentos.length,0)
+  assert.equal(compromisso.vencido,false)
+})
+test('emissão futura com baixa ou vencimento anterior exige conferência',t=>{
+  const {executar,consulta,pagar}=lote(t)
+  for (const extra of [{},{pagamentos:[],valor_pagamento:0,valor_saldo:100,data_vencimento:'2027-01-10'}]){
+    consulta('pagar',[...pagar,titulo(9,{data_despesa:'2027-02-01',data_vencimento:'2027-02-05',...extra})])
+    executar('coletar')
+    assert.match(executar('validar',corte,1),/Emissão inválida/)
+  }
+})
