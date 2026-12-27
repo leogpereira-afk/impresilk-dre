@@ -46,7 +46,7 @@ export function carregarModelo(nome) {
   return contexto
 }
 
-const empresas = new Set(['impresilk c. v. ltda', 'universo c. v ltda'])
+const empresas = new Set(['impresilk c. v. ltda', 'universo c. v ltda', 'universo c. v. ltda'])
 export const operacional = t => t.tipo === 'Receita operacional' && t.compoe_dre === 'Sim'
 export const cancelado = t => /cancelad/i.test(t.status)
 export const id = v => /^\d+$/.test(String(v)) ? String(v).replace(/^0+(?=\d)/, '') : ''
@@ -65,6 +65,7 @@ export function lerConsulta(nome, dia) {
     conferir(k && !ids.has(k), 'Título sem ID único na consulta ' + nome)
     conferir(t.status && Array.isArray(t.pagamentos), 'Título incompleto na consulta ' + nome)
     ids.add(k)
+    if (empresa==='universo c. v. ltda'||empresa==='universo c. v ltda')t.empresa='Universo C. V. Ltda'
     return true
   })
 }

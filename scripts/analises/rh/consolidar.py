@@ -27,7 +27,7 @@ else:
     from validar import verificar
 
 PRIMEIRO_DIA = '2026-01-01'
-EMPRESAS = {'impresilk c. v. ltda': 'Impresilk', 'universo c. v ltda': 'Universo'}
+EMPRESAS = {'impresilk c. v. ltda': 'Impresilk', 'universo c. v ltda': 'Universo', 'universo c. v. ltda': 'Universo'}
 PESSOA = ('id', 'nome', 'matricula', 'cargo', 'setor', 'gestor', 'situacao',
           'empresa', 'admissao', 'desligamento', 'atualizado')
 ORDEM = ('id', 'numero', 'data', 'valor', 'retrabalho', 'entregaLancada',
@@ -201,6 +201,8 @@ def financeiro(pasta, corte):
         for t in linhas:
             if t['empresa'].strip().lower() not in EMPRESAS:
                 continue
+            if EMPRESAS[t['empresa'].strip().lower()] == 'Universo':
+                t = dict(t, empresa='Universo C. V. Ltda')
             tid = str(t['id'])
             if tid in ids or not tid.isdigit() or tid in titulos and titulos[tid] != t:
                 raise ValueError('Divergência entre coletas financeiras')

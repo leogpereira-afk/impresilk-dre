@@ -64,6 +64,40 @@ test('virada de ano, pagamento parcial, vínculo com OS, grupo pendente e segreg
   assert.equal(JSON.stringify(d).includes('Nome protegido'),false)
 })
 
+test('análises usam o código e o nome do plano da DRE e preservam o sigilo da equipe',t=>{
+  const {consulta,executar,ler}=lote(t)
+  const casos=[
+    ['2.3.7','ISSQN por competência','2.4.8','impostosVendas','outros'],
+    ['2.3.7','IOF em guias','2.4.7','despesasFinanceiras','outros'],
+    ['2.10.2','Juros, multas e outras tarifas bancárias','2.13.2','despesasFinanceiras','outros'],
+    ['2.10.6','IOF em extrato bancário','2.13.9','despesasFinanceiras','outros'],
+    ['2.10.7','Pagamento de fatura de cartão','2.99.1','semDetalhamento','pendente'],
+    ['2.10.8','Juros de empréstimos e financiamentos','2.13.10','despesasFinanceiras','outros'],
+    ['2.13.4','Empréstimos com terceiros','2.17.2','dividas','outros'],
+    ['2.13.4','Investimentos','2.16','investimentos','outros'],
+    ['2.13.3.1','Parcelas de financiamento de máquinas','2.13.7.1.1','investimentos','outros'],
+    ['2.2.5.4','Manutencao hidraulica predial','2.2.10.4','administrativas','despesa'],
+    ['2.2.6','Devoluções e reembolsos a clientes','2.2.6','devolucoes','outros'],
+    ['2.2.6','Mensalidades de associações','2.2.7','administrativas','despesa'],
+    ['2.12.13','Doações','2.15.13','marketing','despesa'],
+    ['2.12.1','Papel outdoor','2.12.1','variaveis','outros'],
+    ['2.1.14.5','Comissão interna','2.1.26.5','variaveis','pessoal'],
+    ['2.1.14.6','Bônus','2.1.26.6','pessoal','outros'],
+  ]
+  const contas=casos.map(([codigo,nome],i)=>titulo(i+1,{
+    plano_contas:codigo+' - '+nome,
+    ...(codigo==='2.1.14.5'?{origem:'Pessoa em teste',origem_tipo:'Funcionário'}:{}),
+    ...(codigo==='2.1.14.6'?{origem:'Pessoa em teste',compoe_dre:'Não'}:{})
+  }))
+  for(const sufixo of ['', '-baixas','-emissao'])consulta('pagar'+sufixo,contas)
+  executar('coletar')
+  executar('validar')
+  const {pagar}=ler('dados.json')
+  assert.deepEqual(pagar.map(t=>[t.contaERP,t.conta,t.linha,t.tipo]),casos.map(([origem,,...resto])=>[origem,...resto]))
+  assert.equal(pagar.at(-1).fornecedorId,'')
+  assert.equal(JSON.stringify(pagar).includes('Pessoa em teste'),false)
+})
+
 test('catálogo privado altera apenas o nome da grande conta',t=>{
   const {executar,gravar,ler}=lote(t)
   executar('coletar')
@@ -93,4 +127,15 @@ test('conciliação por ID rejeita baixas trocadas mesmo com totais mensais igua
   d.pagar[1].pagamentos[0].id='1'
   gravar('dados.json',d)
   assert.match(executar('validar',corte,1),/Diferença entre a baixa/)
+})
+
+test('grafias da Universo em consultas diferentes preservam o mesmo título',t=>{
+  const {executar,ler,consulta}=lote(t)
+  for (const tipo of ['', '-baixas','-emissao']) {
+    consulta('pagar'+tipo,[titulo(31,{empresa:tipo ? 'Universo C. V. Ltda':'Universo C. V Ltda'}),
+      titulo(32,{empresa:'Universo C. V. Ltda'}),titulo(33,{empresa:'Universo Holding'})])
+  }
+  executar('coletar')
+  executar('validar')
+  assert.equal(ler('dados.json').pagar.length,2)
 })

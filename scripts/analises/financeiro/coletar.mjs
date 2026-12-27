@@ -91,24 +91,23 @@ const protegidos=[
   ['2.4.5','Tributos e taxas'],['2.13.6.1','Dívida financeira']
 ]
 function aPagar(t, ref, {CodigosMubisys, DRESimples, grupos, rotulos}){
-  const m=String(t.plano_contas).match(/^(2(?:\.\d+)+)\s*-\s*(.*)$/)
+  const m=txt(t.plano_contas).match(/^(2(?:\.\d+)+)\.?\s*-\s*(.*)$/)
   const original=m?.[1]||'', raiz=original.split('.').slice(0,2).join('.')
   const reserva=raiz==='2.1'
-  const bruto=original?CodigosMubisys.traduzir(original):'2.99'
+  const bruto=original?CodigosMubisys.traduzir(original,m[2]):'2.99'
   const texto=txt(t.descricao+' '+t.despesa).toUpperCase()
   let conta=bruto
-  if(conta.startsWith('2.13.5') && texto.includes('AGUARDANDO')&&texto.includes('CART'))conta='2.99'
+  if(/^2\.13\.5(?:\.|$)/.test(conta) && texto.includes('AGUARDANDO')&&texto.includes('CART'))conta='2.99'
   const nomeConta=protegidos.find(([r])=>conta===r||conta.startsWith(r+'.'))?.[1]||
       (conta==='2.99'?'Sem detalhamento':seguro(m?.[2],'Conta reservada'))
   const regra=DRESimples.classificar(conta,c=>c===conta?nomeConta:'')
   let linha=regra.linha
   const pessoa=t.origem_tipo!=='Fornecedor'
-  // O plano atual do ERP reúne os adicionais da equipe em 2.1.14. O mapa
-  // histórico traduz esse código para administrativas. Bloquear a inclusão
-  // dessa rubrica em despesas sem pessoal, preservando o código de origem.
-  if(reserva)linha='pessoal'
-  if(raiz==='2.12')linha='marketing'
-  if(original==='2.2.6')linha='devolucoes'
+  // Comissões continuam na linha de custos variáveis da DRE. O tipo pessoal
+  // mantém os dados individuais fora do relatório de despesas sem pessoal.
+  if(reserva&&linha!=='variaveis')linha='pessoal'
+  // No histórico, 2.12 também continha materiais de produção.
+  if(raiz==='2.12'&&conta===original&&DRESimples.ehMarketing(nomeConta))linha='marketing'
   const operacionais=['ocupacao','administrativas','veiculos','marketing','taxas']
   const inconsistente=conta==='2.99'||(!reserva&&!!regra.conferir)||['fixasOutras','semDetalhamento'].includes(linha)
   const tipo=t.compoe_dre!=='Sim'?'outros':reserva||linha==='pessoal'?'pessoal':
@@ -116,7 +115,7 @@ function aPagar(t, ref, {CodigosMubisys, DRESimples, grupos, rotulos}){
   const grupo=raiz ? grupos.get(raiz) || [raiz,rotulos.get(linha)].filter(Boolean).join(' · ') : 'A classificar'
   const referencia=String(t.competencia ?? '')
   const competencia=/^\d{4}(0[1-9]|1[0-2])$/.test(referencia)?referencia.slice(0,4)+'-'+referencia.slice(4)+'-01':null
-  const ocultar=pessoa||tipo==='pessoal'||raiz==='2.11'
+  const ocultar=pessoa||reserva||tipo==='pessoal'||raiz==='2.11'
   const fornecedor=ocultar?'Identificação reservada':seguro(t.origem,'Fornecedor sem identificação')
   return {...ref,competencia,fornecedor,fornecedorId:ocultar?'':id(t.origem_id),
     conta,nomeConta,contaERP:original,grupo,tipo,linha,descricao:nomeConta,

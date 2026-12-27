@@ -417,9 +417,20 @@ def sem_trilha(registro):
     ~80% do registro e o app baixaria a cada entrada (10 anos dariam ~36 MB). A trilha
     já foi conferida contra os totais antes daqui; contas, totais e qualidade ficam.
     A tela trata o mês como "sem trilha detalhada", como os meses de planilha."""
-    registro.pop("eventos", None)
+    eventos = registro.pop("eventos", None) or []
     if isinstance(registro.get("trilhaClassificacao"), dict):
-        registro["trilhaClassificacao"]["movimentosVinculados"] = 0
+        trilha = registro["trilhaClassificacao"]
+        trilha["movimentosVinculados"] = 0
+        # Meses compactados conservam a correspondência das contas, sem
+        # armazenar títulos, pessoas ou pagamentos individuais.
+        origens = {}
+        for e in eventos:
+            conta, origem = e.get("contaGerencial", ""), e.get("contaOrigem", "")
+            if (e.get("natureza") == "saida" and e.get("regraClassificacao") == trilha.get("versao")
+                    and all(re.fullmatch(r"2(?:\.[0-9]+)+", cod or "") for cod in (conta, origem))):
+                origens.setdefault(conta, set()).add(origem)
+        if origens:
+            trilha["origensPorConta"] = {c: sorted(itens) for c, itens in origens.items()}
     registro.setdefault("qualidade", {})["trilha"] = "resumida"
     return registro
 
@@ -445,6 +456,20 @@ def main(on_month=None):
         resultado = processar(ini)
         if on_month:
             on_month(resultado)
+
+def nomes_do_historico(meses):
+    # A lista chega em ordem de id (Abr, Ago, ...). Uma linha anterior à
+    # renumeração nunca deve desfazer a classificação já conferida.
+    nomes = {}
+    def prioridade(reg):
+        revisado = (reg.get("trilhaClassificacao") or {}).get("versao") == "caixa-rev5-2"
+        return (revisado, reg.get("atualizadoEm") or "")
+    for reg in sorted(meses, key=prioridade, reverse=True):
+        for c in reg.get("cells") or []:
+            if c.get("name") and c.get("code") and c["name"] != c["code"]:
+                nomes.setdefault(c["code"], c["name"])
+    return nomes
+
 
 def processar(ini, meses_servidor=None):
     """Um mês do ERP. meses_servidor: a lista já lida do servidor (a carga histórica lê
@@ -552,12 +577,7 @@ def processar(ini, meses_servidor=None):
     for reg in sorted(meses_servidor, key=lambda r:r.get("atualizadoEm", "")):
         for campo, mapa in (reg.get("mapeamento") or {}).items():
             cfg_atual.setdefault(campo, {}).update(mapa)
-    nomes_contas = {}
-    for r in meses_servidor:
-        for c in (r.get("cells") or []):
-
-            if c.get("name") and c.get("code") and c["name"] != c["code"]:
-                nomes_contas.setdefault(c["code"], c["name"])
+    nomes_contas = nomes_do_historico(meses_servidor)
 
     registro, cod_produtos, cod_remanejadas = erp_mes.montar(
         label, receber, pagar, por_produto, lambda t: valor_na_janela(t, si, sf),

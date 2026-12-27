@@ -27,6 +27,23 @@ def resposta(*itens):
 
 
 class Competencia(unittest.TestCase):
+    def test_excecao_do_plano_privado_preserva_origem_e_oculta_beneficiario(self):
+        salario = titulo(id=2, plano_contas="2.1.4-Salários da equipe", descricao="AMIL TESTE UM")
+        plano = titulo(id=3, plano_contas="2.11.1.4-Plano de saúde · Teste Um")
+        for ts in [[salario, plano],[plano, salario]]:
+            linhas = C.consolidar(ts, INICIO, CORTE)[0]["linhas"]
+            self.assertEqual({l["codigo"] for l in linhas}, {"2.14.1.4"})
+            self.assertEqual({l["origem"] for l in linhas}, {"2.1.4","2.11.1.4"})
+            self.assertNotIn("Teste Um", str(linhas))
+
+    def test_duas_grafias_da_universo_representam_a_mesma_empresa(self):
+        atual = titulo(empresa="Universo C. V. Ltda")
+        anterior = titulo(empresa="Universo C. V Ltda")
+        excluir = titulo(empresa="Universo Holding")
+        for lote in ([atual], [atual, anterior, excluir]):
+            linha = C.consolidar(lote, INICIO, CORTE)[0]["linhas"][0]
+            self.assertEqual((linha["n"],linha["centavos"]), (1,1015))
+
     def test_reconhece_pelo_mes_do_erp_e_soma_titulo_uma_vez_por_empresa_e_parcela(self):
         t = titulo()
         pago = titulo(status="Pago", valor_pagamento=4, pagamentos=[{"valor": 4}])

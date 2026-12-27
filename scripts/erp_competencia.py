@@ -56,11 +56,16 @@ def consolidar(titulos, desde, ate):
     """Recebe datas ISO inclusivas. Em cada mês, desde/ate registram a janela consultada."""
     if not dia(desde) or not dia(ate) or desde > ate:
         raise ValueError("Janela de competência inválida.")
-    vistos, meses = {}, {}
+    vistos, meses, nomes = {}, {}, {}
+    aceitos = []
     for t in titulos:
         if not isinstance(t, dict) or not isinstance(t.get("empresa"), str) or not t["empresa"].strip():
             raise ColetaIncompleta("Título sem empresa identificável.")
         empresa = t["empresa"].strip().casefold()
+        # Mesmo emissor com e sem o último ponto no cadastro. Normalizar
+        # antes de formar a chave evita contar título idêntico em duas consultas.
+        if empresa == "universo c. v. ltda":
+            empresa = "universo c. v ltda"
         if empresa not in EMPRESAS:
             continue
         if t.get("id") is None or not str(t["id"]).strip():
@@ -88,7 +93,13 @@ def consolidar(titulos, desde, ate):
             raise ColetaIncompleta("Título sem valor válido.")
         if origem and not re.fullmatch(r"2(?:\.[0-9]+)*", origem):
             raise ColetaIncompleta("Plano de contas incompatível com os gastos.")
+        if origem == "2.11.1.4":
+            nomes["2.14.1.4"] = nome
+        aceitos.append((mes, pendente, origem, nome, valor, t.get("descricao")))
+    for mes, pendente, origem, nome, valor, descricao in aceitos:
         codigo = previa.erp_mes.traduzir_plano(origem, nome) if origem not in ("", "2") else "2.99"
+        if previa.erp_mes.plano_saude_em_salarios(origem, nome, descricao, nomes):
+            codigo = "2.14.1.4"
         nome = _nome_conta(codigo, nome)
         linhas = meses.setdefault(mes, {})
         linha = linhas.setdefault((pendente, origem, nome), {

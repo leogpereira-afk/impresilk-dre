@@ -246,7 +246,7 @@ var DRESimples=(()=>{
   const tot=soma(das,darf),guias=(imp||0)+(uni||0),resto=tot==null?0:tot-guias-(parc||0);
   return {impresilk:imp==null?null:imp/100,universo:uni==null?null:uni/100,guias:guias/100,resto:resto/100,total:(guias+resto)/100,darf:darf==null?null:darf/100,temGuia:imp!=null||uni!=null||resto!==0};
  }
- return {REGRAS,LINHAS,FIXAS,classificar,apurar,dasDaGuia};
+ return {REGRAS,LINHAS,FIXAS,classificar,apurar,dasDaGuia,ehMarketing};
 })();
 
 /* Código da conta no Mubisys. O painel guarda a numeração ANTIGA do plano (a da
@@ -260,8 +260,91 @@ var CodigosMubisys=(()=>{
  const DE_PARA_SUBCONTA=[['2.1.12.1.4','2.1.15.4'],['2.1.12.1.5','2.1.15.5'],['2.2.4.5.1','2.2.5.5.1'],['2.2.7.2.1','2.3.2.1'],['2.1.11.1','2.1.12.1'],['2.1.11.2','2.1.12.2'],['2.1.11.3','2.1.11.1'],['2.1.11.4','2.1.16'],['2.1.11.6','2.1.11.4'],['2.1.11.7','2.1.19'],['2.1.15.1','2.1.18'],['2.1.18.1','2.9.1'],['2.1.18.2','2.9.2'],['2.13.4.1','2.16.3'],['2.2.7.1','2.3.1'],['2.8.1.1','2.10.1.1'],['2.8.1.2','2.10.1.2'],['2.8.1.3','2.10.1.3'],['2.8.1.5','2.10.1.5'],['2.8.9.1','2.11.1'],['2.8.9.3','2.11.3'],['2.8.9.4','2.11.4'],['2.1.11','2.1.13'],['2.1.12','2.1.14'],['2.1.14','2.2.2'],['2.2.2','2.2.3'],['2.2.5','2.2.6'],['2.2.6','2.2.7'],['2.8.2','2.10.2'],['2.8.3','2.10.3'],['2.8.4','2.10.4'],['2.8.7','2.10.7']];
  const DE_PARA_FIXAS=[['2.4.1','2.5.1'],['2.4.3','2.5.3']];
  const REGRAS=[...DE_PARA_SUBCONTA,...DE_PARA_FIXAS,...DE_PARA_PLANO_NOVO],PRIMEIRO_CODIGO=51;
- // Ida (igual ao robô): só despesas (2.*) são traduzidas; primeira regra que casa.
- function traduzir(c){c=String(c);if(!c.startsWith('2.'))return c;for(const [novo,canon] of REGRAS)if(c===novo||c.startsWith(novo+'.'))return canon+c.slice(novo.length);return c;}
+ // Espelho de scripts/erp_mes.py, com paridade verificada em codigos-mubisys.test.mjs.
+ // Na revisão do plano, números antigos passaram a identificar outras contas.
+ // A tradução inversa sem nome continua usando a tabela histórica.
+ const ROTAS_REV5={
+  '2.1.11':['Uniformes da equipe','2.1.13'],
+  '2.1.12.1':['FGTS mensal','2.1.14.1'],
+  '2.1.12.2':['Empréstimos de trabalhadores','2.1.14.2'],
+  '2.1.12.3':['FGTS rescisório','2.1.14.3'],
+  '2.1.13':['INSS da folha','2.1.27'],
+  '2.1.15.1':['Padaria e lanches da equipe','2.1.18'],
+  '2.1.18':['Divulgação de vagas','2.1.28'],
+  '2.1.23':['Comissão comercial','2.1.23'],
+  '2.3.1.1':['DAS parcelado · Impresilk','2.4.1.1'],
+  '2.3.1.2':['DAS da Impresilk','2.4.1.2'],
+  '2.3.1.3':['DAS da Universo','2.4.1.3'],
+  '2.3.3.1':['DARF · Impresilk','2.4.3.1'],
+  '2.3.3.2':['DARF da Universo','2.4.3.2'],
+  '2.3.7':['ISSQN por competência','2.4.8'],
+  '2.6.2.11':['Combustível da frota · a ratear','2.7.2.11'],
+  '2.8.1.4':['Materiais de apoio à viagem','2.10.1.4'],
+  '2.9.6.3':['Outros insumos de pintura','2.12.6.3'],
+  '2.9.6.5':['Verniz','2.12.6.6'],
+  '2.1.14':['Adicionais e serviços da equipe','2.1.26'],
+  '2.1.14.1':['Diárias de trabalho','2.1.26.1'],
+  '2.1.14.2':['Empreitas da equipe interna','2.1.26.2'],
+  '2.1.14.3':['Limpeza pela equipe','2.1.26.3'],
+  '2.1.14.4':['Horas extras','2.1.26.4'],
+  '2.1.14.5':['Comissão interna','2.1.26.5'],
+  '2.1.14.6':['Bônus','2.1.26.6'],
+  '2.1.14.7':['Incentivo por viagem a serviço','2.1.26.7'],
+  '2.2.2':['Material de escritório','2.2.3'],
+  '2.2.3':['Serviços avulsos de associações comerciais','2.2.9'],
+  '2.2.5':['Manutenção predial','2.2.10'],
+  '2.2.5.1':['Manutenção de câmeras','2.2.10.1'],
+  '2.2.5.2':['Manutenção da rede de telefonia','2.2.10.2'],
+  '2.2.5.3':['Manutenção elétrica predial','2.2.10.3'],
+  '2.2.5.4':['Manutenção hidráulica predial','2.2.10.4'],
+  '2.2.5.5':['Manutenção de ar-condicionado','2.2.10.5'],
+  '2.2.5.6':['Manutenção da estrutura predial','2.2.10.6'],
+  '2.2.5.7':['Manutenção de extintores','2.2.10.7'],
+  '2.2.6':['Devoluções e reembolsos a clientes','2.2.6'],
+  '2.2.7':['Mensalidades de associações','2.2.7'],
+  '2.10.1':['Tarifas de cobrança por boleto','2.13.1'],
+  '2.10.2':['Outras tarifas bancárias','2.13.2'],
+  '2.10.3':['Tarifas de manutenção de contas bancárias','2.13.3'],
+  '2.10.4':['Juros de antecipação de recebíveis','2.13.4'],
+  '2.10.5':['Juros de cartão de crédito','2.13.5'],
+  '2.10.6':['IOF em extrato bancário','2.13.9'],
+  '2.10.7':['Pagamento de fatura de cartão','2.99.1'],
+  '2.10.8':['Juros de empréstimos e financiamentos','2.13.10'],
+  '2.13.1':['Investimentos','2.16'],
+  '2.13.1.1':['Investimentos','2.16.1'],
+  '2.13.2':['Credinor','2.17.1'],
+  '2.13.2.1':['Pronampe','2.17.1.1'],
+  '2.13.2.2':['Veicular','2.13.7.1.2.1'],
+  '2.13.3':['Banco do Nordeste','2.17.4'],
+  '2.13.3.1':['Parcelas de financiamento de máquinas','2.13.7.1.1'],
+  '2.13.3.2':['Financiamento de veículo','2.13.7.1.2'],
+  '2.13.3.3':['Parcelas de crédito para capital de giro','2.13.7.1.3'],
+  '2.13.4':['Empréstimos com terceiros','2.17.2'],
+  '2.12':['Publicidade, comunicação e eventos','2.15'],
+  '2.12.1':['Produção de conteúdo para redes sociais','2.15.1'],
+  '2.12.2':['Panfletos','2.15.2'],
+  '2.12.3':['Publicidade em rádio','2.15.3'],
+  '2.12.4':['Serviços de agência publicitária','2.15.4'],
+  '2.12.5':['Produção de vídeo publicitário','2.15.5'],
+  '2.12.6':['Fotografia publicitária','2.15.6'],
+  '2.12.7':['Meta','2.15.7'],
+  '2.12.8':['Google','2.15.8'],
+  '2.12.9':['Desenvolvimento de peças publicitárias','2.15.9'],
+  '2.12.10':['Eventos promocionais','2.15.10'],
+  '2.12.11':['Patrocínios','2.15.11'],
+  '2.12.12':['Veiculação em outdoor','2.15.12'],
+  '2.12.13':['Doações','2.15.13'],
+ };
+ const normalizarNome=nome=>String(nome||'').toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g,'');
+ function traduzir(c,nome=''){
+  c=String(c);
+  if(!c.startsWith('2.'))return c;
+  if(c==='2.10.2'&&normalizarNome(nome)==='jurosmultaseoutrastarifasbancarias')return '2.13.2';
+  const par=ROTAS_REV5[c];
+  if(par&&normalizarNome(nome)===normalizarNome(par[0]))return par[1];
+  for(const [novo,canon] of REGRAS)if(c===novo||c.startsWith(novo+'.'))return canon+c.slice(novo.length);
+  return c;
+ }
  const prefixo=(c,p)=>c===p||c.startsWith(p+'.');
  // Volta: candidatos das regras cujo destino casa com o código; vale o que a ida
  // devolve igual. Regra de folha que tem o código EXATO como destino é a resposta
@@ -291,6 +374,14 @@ var CodigosMubisys=(()=>{
    if(d===code)origens.add(m);
    else if(nivelGrupo&&prefixo(d,code))origens.add(m.split('.').slice(0,2).join('.'));
   }
+  const resumo=reg?.trilhaClassificacao?.origensPorConta;
+  if(!reg?.eventos?.length&&resumo&&code.startsWith('2.')){
+   for(const [d,lista] of Object.entries(resumo)){
+    if(!Array.isArray(lista)||!(d===code||nivelGrupo&&prefixo(d,code)))continue;
+    for(const m of lista)if(typeof m==='string'&&/^2(\.\d+)+$/.test(m))
+     origens.add(d===code?m:m.split('.').slice(0,2).join('.'));
+   }
+  }
   return [...origens].sort((a,b)=>a.localeCompare(b,'pt-BR',{numeric:true}));
  }
  // Resultado: {tipo, codigos, texto}. tipo: igual | traduzido | varios | os | robo | renomeada | dividida | sem-codigo.
@@ -307,7 +398,7 @@ var CodigosMubisys=(()=>{
    codigos:observados,
    texto:`Mubisys ${observados.join(' ou ')}`
   };
-  if(reg?.trilhaClassificacao?.versao==='caixa-rev5-1'&&code.startsWith('2.'))
+  if(['caixa-rev5-1','caixa-rev5-2'].includes(reg?.trilhaClassificacao?.versao)&&code.startsWith('2.'))
    return {tipo:'sem-codigo',codigos:[],texto:'Origem sem vínculo confirmado neste mês'};
   if(code.startsWith('2.')&&temNovo){
    const origem=origemRenomeada(code,reg),cs=origem?candidatos(origem):[];
@@ -323,5 +414,5 @@ var CodigosMubisys=(()=>{
  }
  // Rótulo curto para pôr ao lado do código do painel (vazio quando é o mesmo).
  function rotulo(code,reg=null){const r=noMubisys(code,reg);return r.tipo==='igual'?'':r.texto;}
- return {traduzir,candidatos,noMubisys,rotulo,DE_PARA_PLANO_NOVO,DE_PARA_SUBCONTA,DE_PARA_FIXAS};
+ return {traduzir,candidatos,noMubisys,rotulo,DE_PARA_PLANO_NOVO,DE_PARA_SUBCONTA,DE_PARA_FIXAS,ROTAS_REV5};
 })();

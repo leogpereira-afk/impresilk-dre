@@ -26,6 +26,10 @@ def testar(ev,ts,manual=None):
     return extrato([pessoa('a'),pessoa('b'),pessoa('0'*11)],ev,manual or {},{t['id']:t for t in ts},'s','2026-12-20')
 
 class TesteRH(unittest.TestCase):
+    def test_universo_grafia_atual(self):
+        d=testar([evento('1')],[titulo('1',empresa='Universo C. V. Ltda')])
+        self.assertEqual(d['pagamentos'][0]['empresa'],'Universo')
+
     def test_sem_nome(self):
         for modo in ('nome','descricao',None):
             d=testar([evento('1',ligacao=modo)],[titulo('1')])

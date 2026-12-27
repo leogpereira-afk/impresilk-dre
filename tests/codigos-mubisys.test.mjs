@@ -14,6 +14,22 @@ test('as tabelas de tradução são as mesmas do robô (Python), na mesma ordem'
  const py=ler('scripts/erp_mes.py');assert.deepEqual(J('CodigosMubisys.DE_PARA_FIXAS'),[...py.match(/DE_PARA_FIXAS = \[([^\]]*)\]/)[1].matchAll(/\("([\d.]+)",\s*"([\d.]+)"\)/g)].map(m=>[m[1],m[2]]));
  assert.match(py,/for novo, canon in DE_PARA_SUBCONTA \+ DE_PARA_FIXAS \+ DE_PARA_PLANO_NOVO:/,'a ordem de aplicação do robô continua a mesma');
 });
+test('pares da revisão do plano seguem o Python sem alterar a leitura histórica por código',()=>{
+ const py=`import sys,json;sys.path.insert(0,'scripts');import erp_mes as m
+print(json.dumps({c:[nome,destino,m.traduzir_plano(c),m.traduzir_plano(c,nome)] for c,(nome,destino) in m.ROTAS_REV5.items()}))`;
+ const pares=JSON.parse(execFileSync(process.env.PYTHON||(process.platform==='win32'?'python':'python3'),['-B','-c',py],{cwd:raiz,encoding:'utf8'}));
+ assert.deepEqual(J('CodigosMubisys.ROTAS_REV5'),Object.fromEntries(Object.entries(pares).map(([k,v])=>[k,v.slice(0,2)])));
+ for(const [codigo,[nome,destino,legado,atual]] of Object.entries(pares)){
+  const traduzir=n=>c.CodigosMubisys.traduzir(codigo,n);
+  assert.equal(traduzir(nome),atual,codigo);
+  assert.equal(traduzir(' '+nome.toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')+'!'),destino,codigo);
+  assert.equal(traduzir(),legado,codigo);
+  assert.equal(traduzir('Outro nome sem correspondência'),legado,codigo);
+ }
+ assert.equal(c.CodigosMubisys.traduzir('2.13.4','Investimentos'),'2.16');
+ assert.equal(c.CodigosMubisys.traduzir('2.13.4','Empréstimos com terceiros'),'2.17.2');
+ assert.equal(c.CodigosMubisys.traduzir('2.20.7','IOF em extrato bancário'),'2.20.7');
+});
 test('gabarito do próprio robô: para cada código novo do Mubisys, a volta inclui o código de verdade',()=>{
  // gera códigos novos plausíveis (todos os prefixos das tabelas e filhos), roda traduzir_plano do Python e confere a volta
  const py=`import sys,json;sys.path.insert(0,'scripts');import erp_mes as m
@@ -89,4 +105,11 @@ test('a conta da baixa conciliada tem prioridade sobre o código histórico',()=
  assert.deepEqual(nm('2.2.9',reg).codigos,['2.2.3']);
  assert.deepEqual(nm('2.2',reg).codigos,['2.2']);
  assert.deepEqual(nm('2.2.6',reg).codigos,[]);
+});
+
+test('histórico resumido conserva a conta observada sem deduzir a origem pelo número antigo',()=>{
+ const r={trilhaClassificacao:{versao:'caixa-rev5-2',origensPorConta:{'2.4.8':['2.3.7','letra'],'2.4.7':[]}}};
+ assert.deepEqual(nm('2.4.8',r).codigos,['2.3.7']);
+ assert.deepEqual(nm('2.4',r).codigos,['2.3']);
+ assert.equal(nm('2.4.7',r).tipo,'sem-codigo');
 });

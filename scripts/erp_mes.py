@@ -118,6 +118,24 @@ DE_PARA_FIXAS = [("2.4.1", "2.5.1"), ("2.4.3", "2.5.3")]
 # Códigos reutilizados pelo Mubisys exigem a combinação de código e nome.
 # O destino permanece no grupo gerencial usado nas fórmulas e comparativos.
 ROTAS_REV5 = {
+    "2.1.11": ("Uniformes da equipe", "2.1.13"),
+    "2.1.12.1": ("FGTS mensal", "2.1.14.1"),
+    "2.1.12.2": ("Empréstimos de trabalhadores", "2.1.14.2"),
+    "2.1.12.3": ("FGTS rescisório", "2.1.14.3"),
+    "2.1.13": ("INSS da folha", "2.1.27"),
+    "2.1.15.1": ("Padaria e lanches da equipe", "2.1.18"),
+    "2.1.18": ("Divulgação de vagas", "2.1.28"),
+    "2.1.23": ("Comissão comercial", "2.1.23"),
+    "2.3.1.1": ("DAS parcelado · Impresilk", "2.4.1.1"),
+    "2.3.1.2": ("DAS da Impresilk", "2.4.1.2"),
+    "2.3.1.3": ("DAS da Universo", "2.4.1.3"),
+    "2.3.3.1": ("DARF · Impresilk", "2.4.3.1"),
+    "2.3.3.2": ("DARF da Universo", "2.4.3.2"),
+    "2.3.7": ("ISSQN por competência", "2.4.8"),
+    "2.6.2.11": ("Combustível da frota · a ratear", "2.7.2.11"),
+    "2.8.1.4": ("Materiais de apoio à viagem", "2.10.1.4"),
+    "2.9.6.3": ("Outros insumos de pintura", "2.12.6.3"),
+    "2.9.6.5": ("Verniz", "2.12.6.6"),
     "2.1.14": ("Adicionais e serviços da equipe", "2.1.26"),
     "2.1.14.1": ("Diárias de trabalho", "2.1.26.1"),
     "2.1.14.2": ("Empreitas da equipe interna", "2.1.26.2"),
@@ -177,6 +195,11 @@ NOMES_REV5 = {
     "1.6": "Produtos de ponto de venda (PDV)",
     "1.7": "Entradas pendentes de identificação",
     "2.1": "Despesas com pessoal",
+    "2.1.2": "Saúde e segurança do trabalho",
+    "2.1.14": "FGTS e repasses em guia",
+    "2.1.15": "Alimentação e confraternizações",
+    "2.1.16": "Treinamentos",
+    "2.1.17": "Convênios da equipe",
     "2.1.26": "Adicionais e serviços da equipe",
     "2.2": "Despesas administrativas",
     "2.2.10": "Manutenção predial",
@@ -206,6 +229,8 @@ def normalizar_nome(nome):
     return re.sub(r"[^a-z0-9]", "", sem_acentos)
 
 def rota_rev5(c, nome):
+    if c == "2.10.2" and normalizar_nome(nome) == "jurosmultaseoutrastarifasbancarias":
+        return "2.13.2"
     esperado, destino = ROTAS_REV5.get(c, ("", None))
     if destino and normalizar_nome(nome) == normalizar_nome(esperado):
         return destino
@@ -221,8 +246,22 @@ def traduzir_plano(c, nome=""):
             return canon + c[len(novo):]
     return c
 
-def ajustar_conta(c, nome, texto):
+def plano_saude_em_salarios(c, nome, texto, nomes):
+    # A antiga descrição da operadora precisa corresponder exatamente ao
+    # beneficiário da subconta privada. Nunca usar só o nome da pessoa.
+    if c != "2.1.4" or normalizar_nome(nome) != "salariosdaequipe":
+        return False
+    alvo = normalizar_nome((nomes or {}).get("2.14.1.4") or "")
+    if alvo.startswith("planodesaude"):
+        alvo = "amil" + alvo[len("planodesaude"):]
+    return (alvo.startswith("amil") and len(alvo) > 4
+            and normalizar_nome(texto or "") == alvo)
+
+
+def ajustar_conta(c, nome, texto, nomes=None):
     """ajustar_conta: processa dados recebidos da origem autenticada."""
+    if plano_saude_em_salarios(c, nome, texto, nomes):
+        return "2.14.1.4", nomes["2.14.1.4"], None
     t = str(texto or "").upper()
     destino = rota_rev5(c, nome)
     if destino == "2.99.1":
@@ -444,12 +483,18 @@ def montar(label, receber, pagar, por_produto, valor_janela, codigo,
         destino = rota_rev5(c0, n0)
         if destino:
             rotas_confirmadas.add(destino)
-        c0, n0, _ = ajustar_conta(c0, n0, t.get("descricao"))
-        vistos_cod.setdefault(c0, n0)
+        c0, n0, _ = ajustar_conta(c0, n0, t.get("descricao"), nomes_conhecidos)
+        # A ordem de chegada dos títulos não pode determinar qual nome ganha.
+        # Duas naturezas com o mesmo destino exigem um vínculo explícito.
+        existente = vistos_cod.setdefault(c0, n0)
+        if c0 != "2.99" and normalizar_nome(existente) != normalizar_nome(n0):
+            raise ValueError("Contas com nomes distintos no mesmo destino gerencial: " + c0)
     if rotas_confirmadas:
         nomes.update(NOMES_REV5)
     for c0 in sorted(vistos_cod, key=lambda x: (x.count("."), x)):
-        remanejadas[c0] = c0 if c0 in rotas_confirmadas else sem_colisao(c0, vistos_cod[c0])
+        # O grupo reservado a saídas sem detalhamento é criado na DRE.
+        # O rótulo do mês anterior não é um renome feito no Mubisys.
+        remanejadas[c0] = c0 if c0 == "2.99" or c0 in rotas_confirmadas else sem_colisao(c0, vistos_cod[c0])
 
     for t in pagar:
         c, nome = codigo(t.get("plano_contas"))
@@ -458,7 +503,7 @@ def montar(label, receber, pagar, por_produto, valor_janela, codigo,
 
         if c == "2":
             c, nome = "2.99", "Fatura de cartão (sem detalhamento)"
-        c, nome, pend = ajustar_conta(c, nome, t.get("descricao"))
+        c, nome, pend = ajustar_conta(c, nome, t.get("descricao"), nomes_conhecidos)
         if pend:
             pend["valor"] = round(valor_janela(t), 2)
             pendencias.append(pend)
@@ -520,7 +565,7 @@ def montar(label, receber, pagar, por_produto, valor_janela, codigo,
         nomes[c] = prod
         folhas[c] = round(folhas.get(c, 0.0) + v, 2)
 
-    versao = "caixa-rev5-1" if rotas_confirmadas else "caixa-trilha-1"
+    versao = "caixa-rev5-2" if rotas_confirmadas else "caixa-trilha-1"
     return ({"id": re.sub(r"[^\w]+", "_", label.strip()), "label": label,
              "company": "Impresilk + Universo", "basis": "Caixa gerencial · compõe DRE",
              "origem": "erp", "cells": _acumular(folhas, nomes),
