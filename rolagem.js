@@ -88,6 +88,11 @@
     if(aberto())revelar();
   }
   new MutationObserver(menu).observe(botao,{attributes:true,attributeFilter:['aria-expanded']});
+  function fecharNaVolta(){
+    if(aberto()) botao.click();
+  }
+  window.addEventListener('popstate',fecharNaVolta);
+  window.addEventListener('hashchange',fecharNaVolta);
   compacto.addEventListener('change',()=>{
     if(!compacto.matches&&botao.getAttribute('aria-expanded')==='true')botao.click();
     menu();
