@@ -498,7 +498,7 @@
     const proximo=document.querySelector(alvo);
     if(proximo){
       proximo.focus({preventScroll:true});
-      window.scrollBy(0,proximo.getBoundingClientRect().top-acima);
+      document.querySelector('.workspace')?.scrollBy(0,proximo.getBoundingClientRect().top-acima);
     }
     return true;
   }

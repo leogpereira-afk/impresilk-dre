@@ -171,7 +171,7 @@ var SilkAnalises=(()=>{
       if(!D){root().setAttribute('aria-busy','false');root().innerHTML=`<p>${E(error)}</p><button type="button">Consultar novamente</button>`;root().querySelector('button').onclick=()=>montar(true);return;}
     }
     aplicarRota();draw();
-    if(previous){const y=previous.y;previous=null;requestAnimationFrame(()=>window.scrollTo(0,y));}
+    if(previous){const y=previous.y;previous=null;requestAnimationFrame(()=>document.querySelector('.workspace')?.scrollTo(0,y));}
   }
   function go(v){
     const l=br(month(p.ate)),ano=p.ate.slice(0,4);
@@ -180,7 +180,7 @@ var SilkAnalises=(()=>{
     const fim=p.ate===D.data||p.ate===M.end(p.ate);
     const anual=v==='dre'&&s.base==='caixa'&&s.janela==='ano'&&fim&&p.de===ano+'-01-01'&&l===fimDoAno(ano);
     const abrir=()=>{
-      close();previous={y:scrollY};state.periodo=l;ligarAno(anual);
+      close();previous={y:document.querySelector('.workspace')?.scrollTop || 0};state.periodo=l;ligarAno(anual);
       dreUI.base=s.base;Gerencia.go(v,v==='lancamentos'?p:{});
     };
     if(anual||v==='lancamentos'||(fim&&p.de===month(p.ate)+'-01'))return abrir();
@@ -192,7 +192,7 @@ var SilkAnalises=(()=>{
     s={...s,view:k,query:'',filtros:filters,ordem:'',pags:20,curva:'valor',ocultar:false,...criterios(custom[k]||padrao())};
     opened.clear();sub=true;close();draw();
     if(document.getElementById('menuToggle')?.getAttribute('aria-expanded')==='true')document.getElementById('menuToggle').click();
-    window.scrollTo(0,0);
+    document.querySelector('.workspace')?.scrollTo(0,0);
     document.getElementById('pageTitle').focus({preventScroll:true});
   }
   const bind=fn=>(drawing?drawActions:actions).push(fn)-1;

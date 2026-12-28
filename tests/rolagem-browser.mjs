@@ -21,8 +21,8 @@ try{
     const menu=loc('#menuToggle');
     const nav=loc('#viewTabs');
     await estabilizar(page);
-    await page.evaluate(()=>window.scrollTo(0,200));
-    const y=await page.evaluate(()=>window.scrollY);
+    await page.evaluate(()=>document.querySelector('.workspace').scrollTo(0,200));
+    const y=await page.evaluate(()=>document.querySelector('.workspace').scrollTop);
     assert.ok(y>0,'A página de teste precisa ser mais alta que a tela');
     if(mobile){
       const pos=await menu.boundingBox();
@@ -37,7 +37,7 @@ try{
     const bounds=await nav.evaluate(n=>{
       const a=document.activeElement.getBoundingClientRect();
       const b=document.querySelector('#logoutBtn').getBoundingClientRect();
-      return {ativo:a.top>=0&&a.bottom<=innerHeight,sair:b.top>=0&&b.bottom<=innerHeight,scroll:scrollY,largura:document.documentElement.scrollWidth};
+      return {ativo:a.top>=0&&a.bottom<=innerHeight,sair:b.top>=0&&b.bottom<=innerHeight,scroll:document.querySelector('.workspace').scrollTop,largura:document.documentElement.scrollWidth};
     });
     assert.ok(bounds.ativo&&bounds.sair,'Último item e Sair precisam continuar visíveis');
     assert.ok(Math.abs(bounds.scroll-y)<=1,'O menu não pode deslocar a tela por trás');
@@ -45,7 +45,7 @@ try{
     if(mobile){
       await page.keyboard.press('Escape');
       assert.equal(await menu.getAttribute('aria-expanded'),'false');
-      assert.ok(Math.abs((await page.evaluate(()=>scrollY))-y)<=1,'Fechar o menu preserva o ponto anterior');
+      assert.ok(Math.abs((await page.evaluate(()=>document.querySelector('.workspace').scrollTop))-y)<=1,'Fechar o menu preserva o ponto anterior');
     }
     await loc('#pageContent select[aria-label="Período"]').selectOption('todos');
     const tabela=loc('#pageContent .g-scroll:has(thead th:text-is("Ficha"))').first();
@@ -63,21 +63,21 @@ try{
     if(!mobile){
       // Roda no limite superior da grade, com espaço acima na página.
       await tabela.evaluate(t=>{t.scrollTop=0;t.scrollIntoView({block:'center'});});
-      const antes=await page.evaluate(()=>scrollY);
+      const antes=await page.evaluate(()=>document.querySelector('.workspace').scrollTop);
       const rect=await tabela.boundingBox();
       await page.mouse.move(rect.x+rect.width/2,rect.y+rect.height/2);
       await estabilizar(page,50);
       await page.mouse.wheel(0,-95);
       await page.mouse.wheel(0,-95);
-      await page.waitForFunction(y=>scrollY<y,antes,{timeout:1800});
+      await page.waitForFunction(y=>document.querySelector('.workspace').scrollTop<y,antes,{timeout:1800});
     }
     await tabela.evaluate(t=>{t.scrollTop=t.scrollLeft=0;});
     await tabela.locator('tbody button').first().click();
     await loc('#detailDialog[open]').waitFor();
-    const origem=await page.evaluate(()=>scrollY);
+    const origem=await page.evaluate(()=>document.querySelector('.workspace').scrollTop);
     await page.keyboard.press('Escape');
     await estabilizar(page);
-    assert.ok(Math.abs((await page.evaluate(()=>scrollY))-origem)<=1,'Fechar a ficha preserva o ponto de leitura');
+    assert.ok(Math.abs((await page.evaluate(()=>document.querySelector('.workspace').scrollTop))-origem)<=1,'Fechar a ficha preserva o ponto de leitura');
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1));
     await tabela.evaluate(t=>{t.scrollTop=120;t.scrollLeft=85;});
     // A roda pode ainda mover a grade antes do clique. A referência do
@@ -98,6 +98,23 @@ try{
     await estabilizar(page);
     assert.equal(await page.evaluate(()=>state.view),'auditoria');
     assert.deepEqual(await deslocamento(),ultimo,'Voltar preserva a posição na grade');
+    const barra=loc('.imp-atalhos');
+    const limites=await barra.boundingBox();
+    assert.ok(limites && Math.abs(limites.y+limites.height-height)<2,'Atalhos na base da janela');
+    await barra.locator('button').nth(2).click();
+    await estabilizar(page);
+    assert.equal(await page.evaluate(()=>state.view),'caixa');
+    assert.equal(await barra.locator('[aria-current=page]').textContent(),'Caixa');
+    await barra.locator('.imp-ver-menu').click();
+    if(mobile){
+      await nav.waitFor();
+      assert.equal(await menu.getAttribute('aria-expanded'),'true');
+      await page.keyboard.press('Escape');
+    }else{
+      await nav.waitFor({state:'hidden'});
+      await barra.locator('.imp-ver-menu').click();
+      await nav.waitFor();
+    }
     assert.deepEqual(erros.filter(e=>e.tipo==='pageerror'),[]);
     console.log('OK',width,height,'deslocamentos',x0,y0);
     await ctx.close();
